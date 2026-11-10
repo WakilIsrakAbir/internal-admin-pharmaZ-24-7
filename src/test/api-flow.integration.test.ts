@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const PORT = 4400 + Math.floor(Math.random() * 400);
 const PLATFORM_KEY = "test-platform-key";
 let server: ChildProcess;
-let doctorIds: string[] = [];
 
 beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", `http://localhost:${PORT}`);
@@ -22,9 +21,7 @@ beforeAll(async () => {
     let output = "";
     server.stdout!.on("data", (chunk: Buffer) => {
       output += chunk.toString();
-      const ids = output.match(/Doctor ids: (.+)/);
-      if (ids) {
-        doctorIds = [...ids[1].matchAll(/([0-9a-f-]{36}) \((verified|unverified)\)/g)].map((m) => `${m[1]}|${m[2]}`);
+      if (output.includes("mock API on")) {
         clearTimeout(timer);
         resolve();
       }
@@ -39,7 +36,7 @@ afterAll(() => {
 });
 
 async function load() {
-  const [session, store, platformKey, companies, modules, master, resources, geography, admins, doctors, notifications] =
+  const [session, store, platformKey, companies, modules, master, resources, geography, admins, posEvents, notifications] =
     await Promise.all([
       import("@/features/auth/session"),
       import("@/features/auth/session-store"),
@@ -50,10 +47,10 @@ async function load() {
       import("@/features/master-data/resources"),
       import("@/features/geography/api"),
       import("@/features/admins/api"),
-      import("@/features/doctors/api"),
+      import("@/features/pos-events/api"),
       import("@/features/notifications/api"),
     ]);
-  return { session, store, platformKey, companies, modules, master, resources, geography, admins, doctors, notifications };
+  return { session, store, platformKey, companies, modules, master, resources, geography, admins, posEvents, notifications };
 }
 
 describe("API flow against the mock server", () => {
@@ -257,12 +254,52 @@ describe("API flow against the mock server", () => {
     expect(after.items[0].active).toBe(false);
   });
 
-  it("verifies a doctor and returns the doctor's profile; 409 when already in that state", async () => {
-    const { doctors } = await load();
-    const unverified = doctorIds.find((d) => d.endsWith("|unverified"))!.split("|")[0];
-    const result = await doctors.doctorsApi.setVerification(unverified, "verify");
-    expect(result).toMatchObject({ verified: true, name: expect.stringMatching(/^Dr\. /), bmdcRegNo: expect.stringMatching(/^A-/) });
-    await expect(doctors.doctorsApi.setVerification(unverified, "verify")).rejects.toMatchObject({ status: 409 });
+  it("lists POS events across companies, newest first, without payloads", async () => {
+    const { posEvents } = await load();
+    const all = await posEvents.posEventsApi.list({ status: [], eventType: [] }, 1, 25);
+    expect(all.serverPaginated).toBe(true);
+    expect(all.total).toBeGreaterThan(100);
+    expect(all.items).toHaveLength(25);
+    expect(all.filterOptions).toBeNull();
+    const created = all.items.map((e) => e.createdAt!);
+    expect([...created].sort().reverse()).toEqual(created);
+    expect(all.items[0].payload).toBeUndefined();
+    expect(all.items.find((e) => e.eventType === "CREATE_SELL")?.payloadSummary).toMatch(/^POS-.+ · \d+ item line/);
+  });
+
+  it("filters POS events by company (with branch/cashier options), status, type, event id and BD date", async () => {
+    const { posEvents } = await load();
+    const [first] = (await posEvents.posEventsApi.list({ status: [], eventType: [] }, 1, 1)).items;
+
+    const forCompany = await posEvents.posEventsApi.list({ companyId: first.companyId, status: [], eventType: [] }, 1, 100);
+    expect(forCompany.items.every((e) => e.companyId === first.companyId)).toBe(true);
+    expect(forCompany.filterOptions?.branches.length).toBeGreaterThan(0);
+    expect(forCompany.filterOptions?.cashiers.length).toBeGreaterThan(0);
+
+    const cashier = forCompany.filterOptions!.cashiers[0];
+    const byCashier = await posEvents.posEventsApi.list({ companyId: first.companyId, userId: cashier.id, status: [], eventType: [] }, 1, 100);
+    expect(byCashier.items.every((e) => e.userId === cashier.id)).toBe(true);
+
+    const failedSales = await posEvents.posEventsApi.list({ status: ["FAILED"], eventType: ["CREATE_SELL", "CREATE_REFUND"] }, 1, 100);
+    expect(failedSales.items.length).toBeGreaterThan(0);
+    expect(failedSales.items.every((e) => e.status === "FAILED" && e.retryCount === 5 && e.failureReason)).toBe(true);
+
+    const byId = await posEvents.posEventsApi.list({ eventId: first.eventId, status: [], eventType: [] }, 1, 25);
+    expect(byId.items.map((e) => e.id)).toEqual([first.id]);
+
+    const today = new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10);
+    const future = await posEvents.posEventsApi.list({ dateFrom: "2099-01-01", status: [], eventType: [] }, 1, 25);
+    expect(future.total).toBe(0);
+    const upToToday = await posEvents.posEventsApi.list({ dateTo: today, status: [], eventType: [] }, 1, 25);
+    expect(upToToday.total).toBeGreaterThan(0);
+  });
+
+  it("loads one POS event with its JSON payload", async () => {
+    const { posEvents } = await load();
+    const [sale] = (await posEvents.posEventsApi.list({ eventType: ["CREATE_SELL"], status: [] }, 1, 1)).items;
+    const detail = await posEvents.posEventsApi.get(sale.id, sale.companyId);
+    expect(detail).toMatchObject({ id: sale.id, eventType: "CREATE_SELL" });
+    expect(JSON.parse(detail.payload!)).toMatchObject({ invoiceNo: expect.stringMatching(/^POS-/), payments: expect.any(Array) });
   });
 
   it("sends a notification to each selected company", async () => {

@@ -16,8 +16,9 @@ The build plan is in [Plan.md](Plan.md). The request and response fields the app
 
 | Area | State |
 |---|---|
-| All 12 screens: login, overview, companies (list, onboarding, profile, modules), module catalog, manufacturers, lab tests, dosage forms, units, BD geography, doctor verification, notifications, platform admins, preferences | Built. Checked in a browser against the mock API, in light and dark themes, with no console errors. |
-| API layer, session and token refresh | 74 automated tests pass, including a full flow over HTTP against the mock API. |
+| Screens: login, overview, companies (list, onboarding, profile, modules), manufacturers, lab tests, dosage forms, units, BD geography, **POS events**, notifications, platform admins, preferences | Built. Checked in a browser against the mock API, with no console errors. |
+| Module Catalog, Doctor Verification | Show **"Coming soon"** with a back button (marked "Soon" in the sidebar), until their content is defined. |
+| API layer, session and token refresh | 78 automated tests pass, including a full flow over HTTP against the mock API. |
 | Endpoint compliance | All 41 endpoints are used, nothing else, each with the authentication scheme the spec requires (`src/test/endpoint-coverage.test.ts`). |
 | `next build` static export (17 routes), TypeScript, ESLint | Passing |
 | Rust side: secure token storage, plugins, capabilities, CSP, icons | Compiles cleanly (`cargo check`, `clippy -D warnings`, `fmt`). Checked in both `tauri:dev` and the **release build**: sign-in goes through the Rust HTTP plugin, the token is saved to and restored from Windows Credential Manager, and the release CSP raised no errors. |
@@ -175,3 +176,4 @@ scripts/                sync-http-scope.mjs · mock-api.mjs
 | `Turbopack is not supported on this platform` | Use the npm scripts: they pass `--webpack`. |
 | API calls fail with "not allowed to call this API address" | Rebuild after changing `NEXT_PUBLIC_API_BASE_URL`; the HTTP allowlist is generated at build time. |
 | Blank window in a release build | Open DevTools in a debug build and check for CSP errors. Adjust `app.security.csp` in `tauri.conf.json`. |
+| 404s for `…/__next.….__PAGE__.txt` | Next.js 16.4 writes segment-prefetch files as folders but requests flat names. `npm run build` runs `scripts/flatten-segment-prefetch.mjs` (postbuild) to add the flat copies. Build with `npm run build`, not `next build` directly. |

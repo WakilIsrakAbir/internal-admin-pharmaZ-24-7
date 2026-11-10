@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { BadgeCheckIcon, Building2Icon, LogOutIcon, MegaphoneIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import { ActivityIcon, Building2Icon, LogOutIcon, MegaphoneIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -46,8 +46,8 @@ export function CommandMenu() {
           <CommandItem onSelect={() => run(() => router.push("/notifications"))}>
             <MegaphoneIcon /> Send a notification
           </CommandItem>
-          <CommandItem onSelect={() => run(() => router.push("/doctors"))}>
-            <BadgeCheckIcon /> Verify a doctor
+          <CommandItem onSelect={() => run(() => router.push("/pos-events?status=FAILED"))}>
+            <ActivityIcon /> Review failed POS events
           </CommandItem>
         </CommandGroup>
         <CommandSeparator />

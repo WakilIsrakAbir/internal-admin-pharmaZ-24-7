@@ -500,6 +500,131 @@ route("POST", "/platform/notifications", "either", ({ body }) => {
   return created({ id: uuid(), type: body.type, module: null, title: body.title, body: body.body, severity: body.severity ?? "INFO", readAt: null, actionUrl: body.actionUrl ?? null, createdAt: now() });
 });
 
+// Platform — POS Offline Events (Bearer, SYSTEM_ADMIN)
+const posEvents = (() => {
+  const branchNames = ["Gulshan-2", "Dhanmondi 27", "Mirpur 10", "Uttara Sector 7"];
+  const cashierNames = ["UJJAL CHANDRA DEB", "Rina Akter", "Mahmudul Hasan", "Sadia Islam", "Kamrul Alam"];
+  const methods = ["CASH", "BKASH", "CARD"];
+  const list = [];
+  let seed = 7;
+  const rand = (n) => {
+    seed = (seed * 9301 + 49297) % 233280;
+    return Math.floor((seed / 233280) * n);
+  };
+  for (const company of companies.slice(0, 8)) {
+    const branches = [{ id: company.mainBranch.id, name: company.mainBranch.name }, { id: uuid(), name: branchNames[rand(4)] }];
+    const cashiers = [0, 1, 2].map(() => ({ id: uuid(), name: cashierNames[rand(5)] }));
+    const devices = [0, 1].map(() => {
+      const code = Math.random().toString(36).slice(2, 9).toUpperCase();
+      return { id: `dev-${code.toLowerCase()}`, name: `DESKTOP-${code}` };
+    });
+    for (let i = 0; i < 36; i++) {
+      const branch = branches[rand(2)];
+      const cashier = cashiers[rand(3)];
+      const device = devices[rand(2)];
+      const type = i % 12 === 0 ? "OPEN_REGISTER" : i % 12 === 11 ? "CLOSE_REGISTER" : i % 9 === 4 ? "CREATE_REFUND" : "CREATE_SELL";
+      const createdAt = new Date(Date.now() - (i * 3 + rand(3)) * 3_600_000 - rand(3_000_000)).toISOString();
+      const roll = rand(100);
+      const status = i < 2 ? ["PENDING", "SYNCING"][i] : roll < 8 ? "FAILED" : roll < 11 ? "RESERVED" : "SYNCED";
+      const lines = 1 + rand(3);
+      const amount = (lines * (30 + rand(500))).toFixed(2);
+      const method = methods[rand(3)];
+      const invoiceNo = `POS-${Math.random().toString(16).slice(2, 10).toUpperCase()}`;
+      const payload =
+        type === "CREATE_SELL" || type === "CREATE_REFUND"
+          ? {
+              [type === "CREATE_SELL" ? "invoiceNo" : "refundNo"]: invoiceNo,
+              lines: Array.from({ length: lines }, (_, n) => ({ productId: uuid(), name: ["Napa 500mg", "Seclo 20mg", "Fexo 120mg", "Ace Plus"][n % 4], qty: 1 + n, unitPrice: 10 + n * 5 })),
+              payments: [{ method, amount: Number(amount) }],
+              total: Number(amount),
+            }
+          : type === "OPEN_REGISTER"
+            ? { openingFloat: 2000, openedAt: createdAt }
+            : { closingCash: 18450, expectedCash: 18500, closedAt: createdAt };
+      list.push({
+        id: uuid(),
+        eventId: uuid(),
+        companyId: company.id,
+        branchId: branch.id,
+        branchName: branch.name,
+        deviceId: device.id,
+        deviceName: device.name,
+        userId: cashier.id,
+        userName: cashier.name,
+        eventType: type,
+        status,
+        retryCount: status === "FAILED" ? 5 : status === "SYNCED" ? rand(2) : rand(3),
+        failureReason: status === "FAILED" ? ["Batch B-2219 has insufficient stock", "Register is already closed", "Product no longer exists"][rand(3)] : null,
+        processedAt: status === "SYNCED" ? new Date(new Date(createdAt).getTime() + 1000 + rand(60_000)).toISOString() : null,
+        createdAt,
+        updatedAt: createdAt,
+        payloadSummary:
+          type === "CREATE_SELL" || type === "CREATE_REFUND"
+            ? `${invoiceNo} · ${lines} item line${lines > 1 ? "s" : ""} · ${method} ৳${amount}`
+            : type === "OPEN_REGISTER"
+              ? "Opening float ৳2,000.00"
+              : "Closing cash ৳18,450.00",
+        payload: JSON.stringify(payload),
+      });
+    }
+  }
+  return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+})();
+const bdDate = (iso) => new Date(new Date(iso).getTime() + 6 * 3_600_000).toISOString().slice(0, 10);
+const multi = (query, name) => query.getAll(name).flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean);
+// The list omits `payload`; GET /{id} returns it.
+const withoutPayload = (event) => Object.fromEntries(Object.entries(event).filter(([key]) => key !== "payload"));
+
+route("GET", "/platform/pos/offline-events", "bearer", ({ query }) => {
+  const companyId = query.get("companyId");
+  const deviceName = (query.get("deviceName") ?? "").toLowerCase().trim();
+  if (deviceName && !companyId) return invalid([["deviceName", "deviceName needs companyId"]]);
+  const statuses = multi(query, "status");
+  const types = multi(query, "eventType");
+  const from = query.get("dateFrom");
+  const to = query.get("dateTo");
+  const eq = (name, value) => !query.get(name) || query.get(name) === value;
+  const scoped = posEvents.filter((e) => !companyId || e.companyId === companyId);
+  const rows = scoped.filter(
+    (e) =>
+      eq("branchId", e.branchId) &&
+      eq("deviceId", e.deviceId) &&
+      eq("userId", e.userId) &&
+      eq("eventId", e.eventId) &&
+      (!deviceName || contains(e.deviceName, deviceName)) &&
+      (!statuses.length || statuses.includes(e.status)) &&
+      (!types.length || types.includes(e.eventType)) &&
+      (!from || bdDate(e.createdAt) >= from) &&
+      (!to || bdDate(e.createdAt) <= to),
+  );
+  const limit = Math.max(1, Math.min(100, Number(query.get("size") ?? 20)));
+  const pageNo = Math.max(0, Number(query.get("page") ?? 0));
+  const uniq = (pairs) => [...new Map(pairs.map((p) => [p.id, p])).values()].sort((a, b) => a.name.localeCompare(b.name));
+  const summary = companyId
+    ? {
+        filterOptions: {
+          branches: uniq(scoped.map((e) => ({ id: e.branchId, name: e.branchName }))),
+          cashiers: uniq(scoped.map((e) => ({ id: e.userId, name: e.userName }))),
+        },
+      }
+    : null;
+  return envelope(200, "OK", {
+    page: {
+      pageNo,
+      limit,
+      count: rows.length,
+      pageCount: Math.max(1, Math.ceil(rows.length / limit)),
+      data: rows.slice(pageNo * limit, pageNo * limit + limit).map(withoutPayload),
+      summary,
+    },
+  });
+});
+route("GET", "/platform/pos/offline-events/:id", "bearer", ({ params, query }) => {
+  const companyId = query.get("companyId");
+  const event = posEvents.find((e) => e.id === params.id && (!companyId || e.companyId === companyId));
+  return event ? ok(event) : fail(404, "POS_EVENT_NOT_FOUND", "POS offline event not found");
+});
+
 // Print sample ids that are handy for manual testing.
 const sampleDoctors = doctors.slice(0, 3).map((d) => `${d.doctorId} (${d.verified ? "verified" : "unverified"})`);
 

@@ -33,6 +33,11 @@ function NavLink({ item, active, collapsed }: { item: NavItem; active: boolean; 
     >
       <Icon className="size-4 shrink-0" />
       {!collapsed && <span className="truncate">{item.title}</span>}
+      {!collapsed && item.badge && (
+        <span className="ml-auto rounded-full bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">
+          {item.badge}
+        </span>
+      )}
     </Link>
   );
   if (!collapsed) return link;

@@ -38,6 +38,12 @@
 
 6. **Connected to the real API** (`https://api-dev.pharmaz247.com`, 2026-11-10). Request and response DTOs, the `ApiResponse` envelope (`payload`/`page`), the error format and the authentication for each endpoint now come from the backend's OpenAPI spec (`/api-docs`) instead of assumptions; see [docs/api-contract.md](docs/api-contract.md). Companies and modules need the server's `PLATFORM_API_KEY`, which admins enter in Preferences; it is stored in Windows Credential Manager and never built into the app. In the release build, a made-up login reached the real server and got its 401 back, shown in the app as "Incorrect email or password".
 
+7. **Requested changes (2026-11-10):**
+   - The backend now generates the tenant code during onboarding.
+   - New **Operations → POS Events** screen on `GET /platform/pos/offline-events` and `/{id}`, with filters, BD-time display and a payload JSON viewer.
+   - **Module Catalog** and **Doctor Verification** now show "Coming soon" with a back button; their previous content was removed and will be redefined.
+   - A postbuild step works around a Next.js 16.4 static-export prefetch-file naming mismatch.
+
 **Distribution note:** PCs that keep Smart App Control **On** block **unsigned** apps. Installers for other admins should be **code-signed**, for example with Azure Trusted Signing or an OV/EV certificate.
 
 **Changes from this plan made during implementation:**

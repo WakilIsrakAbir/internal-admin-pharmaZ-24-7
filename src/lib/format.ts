@@ -18,6 +18,24 @@ export function formatDateTime(value: string | number | Date | null | undefined,
   return date ? format(date, "d MMM yyyy, HH:mm") : fallback;
 }
 
+const BD_DATE_TIME = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Dhaka",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+/** "10 Nov, 20:42:46" in Bangladesh time (POS events and their filters use BD calendar days). */
+export function formatBdDateTime(value: string | number | Date | null | undefined, fallback = "—") {
+  const date = toDate(value);
+  if (!date) return fallback;
+  const parts = Object.fromEntries(BD_DATE_TIME.formatToParts(date).map((p) => [p.type, p.value]));
+  return `${parts.day} ${parts.month}, ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
 /** "3 minutes ago" */
 export function formatRelative(value: string | number | Date | null | undefined, fallback = "—") {
   const date = toDate(value);

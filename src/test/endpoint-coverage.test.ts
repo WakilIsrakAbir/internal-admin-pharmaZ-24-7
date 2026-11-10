@@ -52,11 +52,20 @@ const OFFICIAL: [string, string][] = [
   ["GET", "/api/v1/platform/master-data/bd/divisions"],
   ["GET", "/api/v1/platform/master-data/bd/divisions/{divisionId}/districts"],
   ["GET", "/api/v1/platform/master-data/bd/divisions/{divisionId}/districts/{districtId}/cities"],
-  // PlatformDoctorVerifyController
-  ["PATCH", "/api/v1/platform/doctors/{id}/verify"],
-  ["PATCH", "/api/v1/platform/doctors/{id}/unverify"],
   // PlatformNotificationController
   ["POST", "/api/v1/platform/notifications"],
+  // Platform — POS Offline Events
+  ["GET", "/api/v1/platform/pos/offline-events"],
+  ["GET", "/api/v1/platform/pos/offline-events/{id}"],
+];
+
+/**
+ * Listed by the backend but intentionally not called yet (their screens show "Coming soon").
+ * They are NOT in OFFICIAL, so any call to them fails the "outside the list" check.
+ */
+export const DEFERRED: [string, string][] = [
+  ["PATCH", "/api/v1/platform/doctors/{id}/verify"],
+  ["PATCH", "/api/v1/platform/doctors/{id}/unverify"],
 ];
 
 const sent: { method: string; path: string; authorization?: string }[] = [];
@@ -99,7 +108,7 @@ describe("endpoint coverage", () => {
     const { masterResources } = await import("@/features/master-data/registry");
     const { parseMasterItem } = await import("@/features/master-data/schemas");
     const { geographyApi } = await import("@/features/geography/api");
-    const { doctorsApi } = await import("@/features/doctors/api");
+    const { posEventsApi } = await import("@/features/pos-events/api");
     const { notificationsApi } = await import("@/features/notifications/api");
     const { savePlatformApiKey } = await import("@/features/platform-key/platform-key");
     const { useSessionStore } = await import("@/features/auth/session-store");
@@ -142,8 +151,8 @@ describe("endpoint coverage", () => {
     await geographyApi.districts("3");
     await geographyApi.cities("3", "30");
 
-    await doctorsApi.setVerification("11", "verify");
-    await doctorsApi.setVerification("11", "unverify");
+    await posEventsApi.list({ companyId: "9", status: ["FAILED"], eventType: ["CREATE_SELL"] }, 1, 25);
+    await posEventsApi.get("e1", "9");
     await notificationsApi.broadcast({ title: "T", body: "M", severity: "INFO", actionUrl: "", companies: [{ id: "9", name: "Co" }] });
 
     const unknown = sent.filter((call) => !toTemplate(call.method, call.path)).map((c) => `${c.method} ${c.path}`);

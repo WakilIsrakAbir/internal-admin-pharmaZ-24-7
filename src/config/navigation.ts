@@ -1,4 +1,5 @@
 import {
+  ActivityIcon,
   BadgeCheckIcon,
   BoxesIcon,
   Building2Icon,
@@ -22,6 +23,8 @@ export interface NavItem {
   keywords?: string[];
   /** Roles (from GET /me) allowed to see this item. Omit to show to every admin. */
   roles?: string[];
+  /** Small label next to the item, e.g. "Soon" for sections that are not available yet. */
+  badge?: string;
 }
 
 export interface NavGroup {
@@ -59,6 +62,7 @@ export const navigation: NavGroup[] = [
         icon: BoxesIcon,
         description: "Modules available to companies",
         keywords: ["add-ons", "features", "subscription"],
+        badge: "Soon",
       },
     ],
   },
@@ -106,11 +110,19 @@ export const navigation: NavGroup[] = [
     label: "Operations",
     items: [
       {
+        title: "POS Events",
+        href: "/pos-events",
+        icon: ActivityIcon,
+        description: "Offline events uploaded by POS terminals",
+        keywords: ["pos", "offline", "sync", "terminal", "sell", "refund", "register", "events"],
+      },
+      {
         title: "Doctor Verification",
         href: "/doctors",
         icon: BadgeCheckIcon,
         description: "Verify or unverify doctor profiles",
         keywords: ["doctor", "verify"],
+        badge: "Soon",
       },
       {
         title: "Notifications",

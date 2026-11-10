@@ -63,10 +63,13 @@ export const endpoints = {
       `${MASTER}/bd/divisions/${enc(divisionId)}/districts/${enc(districtId)}/cities`,
   },
 
-  // PlatformDoctorVerifyController
-  doctors: {
-    verify: (id: string) => `${PLATFORM}/doctors/${enc(id)}/verify`, // PATCH
-    unverify: (id: string) => `${PLATFORM}/doctors/${enc(id)}/unverify`, // PATCH
+  // PlatformDoctorVerifyController: PATCH /platform/doctors/{id}/verify | /unverify.
+  // Not used for now: the Doctor Verification screen is "Coming soon".
+
+  // Platform — POS Offline Events (Bearer, SYSTEM_ADMIN)
+  posEvents: {
+    collection: `${PLATFORM}/pos/offline-events`, // GET list (filters, paging)
+    item: (id: string) => `${PLATFORM}/pos/offline-events/${enc(id)}`, // GET one, with payload
   },
 
   // PlatformNotificationController

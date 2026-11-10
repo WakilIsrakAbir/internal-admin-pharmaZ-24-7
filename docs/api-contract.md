@@ -1,7 +1,8 @@
 # PharmaZ247 platform API: contract used by the desktop app
 
 Source: the OpenAPI spec published by the backend at `https://api-dev.pharmaz247.com/api-docs`
-(PharmAid360 API v1.0.0, read on 2026-11-10). The app uses exactly the 41 platform-admin endpoints below.
+(PharmAid360 API v1.0.0, read on 2026-11-10). The app uses 41 platform-admin endpoints: the original
+list plus the 2 POS offline-event endpoints, minus the 2 doctor endpoints whose screen is "Coming soon".
 `src/test/endpoint-coverage.test.ts` checks that every one is called, with nothing outside the list and
 the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this contract for offline work.
 
@@ -22,7 +23,7 @@ the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this 
 
 | Scheme | Header | Endpoints |
 |---|---|---|
-| Platform JWT | `Authorization: Bearer <accessToken>` from `POST /auth/platform/login`; refreshed on 401 | `/auth/platform/me`, admins, all master data, BD geography, doctors |
+| Platform JWT | `Authorization: Bearer <accessToken>` from `POST /auth/platform/login`; refreshed on 401 | `/auth/platform/me`, admins, all master data, BD geography, POS offline events (SYSTEM_ADMIN) |
 | Platform API key | `Authorization: ApiKey <PLATFORM_API_KEY>` | `GET /companies`, `GET`/`PUT /companies/{id}`, `PATCH /companies/status`, `GET`/`PUT /companies/{id}/modules`, `GET /modules`, `POST /notifications` (also accepts a SYSTEM_ADMIN JWT) |
 | Both | Bearer header **and** `apiKey` in the JSON body | `POST /companies` (onboarding) |
 
@@ -122,14 +123,36 @@ show a "Platform API key needed" message with a link to Preferences.
 | `GET …/bd/divisions/{divisionId}/districts` | same shape |
 | `GET …/bd/divisions/{divisionId}/districts/{districtId}/cities` | same shape |
 
-### Doctors (`PlatformDoctorVerifyController`, Bearer)
+### POS offline events (`Platform — POS Offline Events`, Bearer, SYSTEM_ADMIN)
 
-| Method / path | Response |
-|---|---|
-| `PATCH /platform/doctors/{id}/verify` | `DoctorProfileResponse` (name, BMDC no., verified…); 409 if already verified |
-| `PATCH /platform/doctors/{id}/unverify` | same; 409 if already unverified |
+| Method / path | Request | Response |
+|---|---|---|
+| `GET /platform/pos/offline-events` | `?companyId&branchId&deviceName&userId&eventId&status&eventType&dateFrom&dateTo&page&size` | page of `PlatformPosOfflineEventResponse` (newest first; size ≤ 100) |
+| `GET /platform/pos/offline-events/{id}` | `?companyId` (optional) | the event plus `payload` (the raw body the terminal uploaded) |
 
-There is no endpoint to list or search doctors, so the UI asks for the doctor's UUID.
+`PlatformPosOfflineEventResponse` contains:
+- `id`, `eventId` (the terminal's idempotency UUID)
+- `companyId`, `branchId`, `branchName`, `deviceId`, `deviceName`, `userId`, `userName`
+- `eventType`: `OPEN_REGISTER | CREATE_SELL | CLOSE_REGISTER | CREATE_REFUND`
+- `status`: `PENDING | RESERVED | SYNCING | SYNCED | FAILED`
+- `retryCount` (FAILED is terminal at 5), `failureReason`
+- `processedAt`, `createdAt`, `updatedAt`
+- `payloadSummary`: one line, e.g. `POS-… · 1 item line · CASH ৳120.00`
+
+How the filters behave:
+- `status` and `eventType` take several values; the app repeats the parameter.
+- `dateFrom` and `dateTo` are Bangladesh calendar days on `createdAt`, inclusive. The app also shows times in BD time.
+- `deviceName` (case-insensitive part of the name) only works together with `companyId`.
+- With `companyId`, `page.summary.filterOptions` returns `branches` and `cashiers` as `[{ id, name }]`; the app fills the Branch and Cashier dropdowns from it.
+- The list leaves out `payload`. "Show JSON" calls `GET /{id}` and pretty-prints it.
+
+Where: `src/features/pos-events/` (screen: **Operations → POS Events**).
+
+### Doctors (`PlatformDoctorVerifyController`): not used for now
+
+`PATCH /platform/doctors/{id}/verify` and `/unverify` are listed by the backend, but the
+Doctor Verification screen currently shows "Coming soon", so the app doesn't call them.
+`src/test/endpoint-coverage.test.ts` keeps them in a `DEFERRED` list.
 
 ### Notifications (`PlatformNotificationController`)
 

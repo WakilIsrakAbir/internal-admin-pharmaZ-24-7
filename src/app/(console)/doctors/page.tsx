@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { DoctorVerificationView } from "@/features/doctors/components/doctor-verification-view";
+import { ComingSoon } from "@/components/feedback/coming-soon";
 
 export const metadata: Metadata = { title: "Doctor Verification" };
 
 export default function Page() {
-  return <DoctorVerificationView />;
+  return <ComingSoon href="/doctors" />;
 }

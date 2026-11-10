@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ActivityIcon,
   ArrowRightIcon,
-  BadgeCheckIcon,
   BoxesIcon,
   Building2Icon,
   MegaphoneIcon,
@@ -70,7 +70,7 @@ function Kpi({
 const quickActions = [
   { title: "Onboard a company", description: "Create a tenant and assign modules", href: "/companies/new", icon: PlusIcon },
   { title: "Send a notification", description: "Broadcast to all or some companies", href: "/notifications", icon: MegaphoneIcon },
-  { title: "Verify a doctor", description: "Mark a doctor profile as verified", href: "/doctors", icon: BadgeCheckIcon },
+  { title: "Review failed POS events", description: "Offline sales that didn't sync", href: "/pos-events?status=FAILED", icon: ActivityIcon },
 ];
 
 /** Built only from existing list endpoints (no dedicated stats API). */
