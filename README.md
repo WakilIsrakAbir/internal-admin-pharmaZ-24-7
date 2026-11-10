@@ -1,36 +1,177 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PharmaZ247 Admin (desktop)
 
-## Getting Started
+Internal administration console for the PharmaZ247 platform, shipped as a Windows desktop app.
+Platform admins use it to onboard tenant companies and manage their modules, maintain master data,
+manage admin accounts, verify doctors and broadcast notifications.
 
-First, run the development server:
+- **Desktop shell:** Tauri 2 (Rust). Every API call is sent by Rust through `tauri-plugin-http`, so the backend needs no CORS changes and the app can only reach the configured API host.
+- **UI:** Next.js 16 static export, React 19, Tailwind CSS 4, shadcn/ui (Radix), TanStack Query, Zustand, react-hook-form and zod.
+- **API:** only the endpoints listed in [`src/lib/http/endpoints.ts`](src/lib/http/endpoints.ts), which come from the original plan.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+The build plan is in [Plan.md](Plan.md). The request and response fields the app assumes are listed in [docs/api-contract.md](docs/api-contract.md).
+
+---
+
+## Status
+
+| Area | State |
+|---|---|
+| All 12 screens: login, overview, companies (list, onboarding, profile, modules), module catalog, manufacturers, lab tests, dosage forms, units, BD geography, doctor verification, notifications, platform admins, preferences | Built. Checked in a browser against the mock API, in light and dark themes, with no console errors. |
+| API layer, session and token refresh | 74 automated tests pass, including a full flow over HTTP against the mock API. |
+| Endpoint compliance | All 41 endpoints are used, nothing else, each with the authentication scheme the spec requires (`src/test/endpoint-coverage.test.ts`). |
+| `next build` static export (17 routes), TypeScript, ESLint | Passing |
+| Rust side: secure token storage, plugins, capabilities, CSP, icons | Compiles cleanly (`cargo check`, `clippy -D warnings`, `fmt`). Checked in both `tauri:dev` and the **release build**: sign-in goes through the Rust HTTP plugin, the token is saved to and restored from Windows Credential Manager, and the release CSP raised no errors. |
+| Installers | `npm run tauri:build` produces an `.msi` (3.9 MB) and an NSIS `setup.exe` (3.1 MB). |
+| Real backend | Connected to `https://api-dev.pharmaz247.com`. The DTOs, envelope, errors and per-endpoint authentication follow its OpenAPI spec ([docs/api-contract.md](docs/api-contract.md)). |
+
+---
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| Node.js | 22.9 or newer (24 recommended) | |
+| Rust | stable, `x86_64-pc-windows-msvc` | `rustup default stable-msvc` |
+| Visual Studio Build Tools | *Desktop development with C++* workload **including a Windows 11 SDK** | Without the SDK, Rust fails with "linker `link.exe` not found" or missing `kernel32.lib`. The standalone SDK also works: `winget install Microsoft.WindowsSDK.10.0.26100` (needs admin). |
+| WebView2 Runtime | Any current version | Already installed on Windows 11. |
+
+> **Windows Smart App Control.** When Smart App Control is **On**, Windows blocks unsigned programs that
+> developer tools build or download. That includes the Rust build scripts Cargo compiles, `rustfmt`, and
+> Next.js's native compiler. On such a PC:
+> - The frontend still builds, because the scripts use webpack with Next's WebAssembly compiler (`--webpack`).
+> - The Rust and Tauri build is blocked. Either turn Smart App Control off (Windows Security → App & browser control → Smart App Control) or build on another machine or in CI.
+>
+> Signed release installers are not affected once code signing is set up.
+
+---
+
+## Quick start
+
+The app talks to the PharmaZ247 dev API at **https://api-dev.pharmaz247.com**. That address is set in `.env.development` and `.env.production`.
+
+```powershell
+npm install
+npm run tauri:dev         # desktop window against the real dev API
+# or: npm run dev         # same UI in a browser at http://localhost:3000 (the API allows this origin)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. Sign in with your platform admin account.
+2. Open **Preferences → Platform API key** and paste the server's `PLATFORM_API_KEY`. Companies, modules and onboarding need it, and it is saved in Windows Credential Manager on this PC.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Working offline with the mock API
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`scripts/mock-api.mjs` reproduces the real contract: envelope, errors, Bearer and ApiKey authentication.
 
-## Learn More
+```powershell
+"NEXT_PUBLIC_API_BASE_URL=http://localhost:4010" | Out-File -Encoding utf8 .env.development.local
+npm run mock:api          # terminal 1: mock on http://localhost:4010
+npm run dev               # terminal 2
+```
 
-To learn more about Next.js, take a look at the following resources:
+- **Sign in:** **admin@pharmaz247.local / Admin@1234**
+- **Platform API key:** `mock-platform-key`
+- **Doctor UUIDs:** printed when the mock starts
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Delete `.env.development.local` to go back to the real API.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Desktop app
 
-## Deploy on Vercel
+```powershell
+npm run tauri:dev         # opens the desktop window with hot reload (runs `npm run dev` itself)
+npm run tauri:build       # installers in src-tauri/target/release/bundle/{msi,nsis}/
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+`tauri:build` uses `.env.production`. Set the real API URL there first.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+## Configuration
+
+Values are baked in at build time, so build **one installer per environment**.
+
+| File | Used by | Variables |
+|---|---|---|
+| `.env.development` | `npm run dev`, `npm run tauri:dev` | `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_APP_ENV` |
+| `.env.production` | `npm run build`, `npm run tauri:build` | same |
+| `.env.example` | template (committed) | |
+
+- `NEXT_PUBLIC_API_BASE_URL` is the API origin, without `/api/v1`, for example `https://api.pharmaz247.com`.
+- `NEXT_PUBLIC_APP_ENV` is `development`, `staging` or `production`. It sets the coloured badge in the top bar.
+
+`npm run dev` and `npm run build` first run `scripts/sync-http-scope.mjs`. That script writes
+`src-tauri/capabilities/http-api.json` so the Tauri HTTP plugin can call **only** that origin.
+The file is generated and not committed.
+
+### API contract
+
+Request and response shapes come from the backend's OpenAPI spec (`/api-docs`) and are documented in
+[docs/api-contract.md](docs/api-contract.md). Paths live in [`src/lib/http/endpoints.ts`](src/lib/http/endpoints.ts).
+Each feature's `schemas.ts` maps its DTOs and holds the form validation, which mirrors the spec's constraints.
+`npm test` checks the envelope, error and paging parsing, every endpoint's path and authentication scheme,
+and a full flow against the mock.
+
+---
+
+## Scripts
+
+| Script | What it does |
+|---|---|
+| `npm run dev` | Next.js dev server (webpack) on port 3000 |
+| `npm run build` | Static export to `out/` |
+| `npm run tauri:dev` / `tauri:build` | Desktop app in development / release installers |
+| `npm run mock:api` | In-memory mock API on port 4010 (`MOCK_PORT`, `MOCK_DELAY`, `MOCK_ACCESS_TTL`) |
+| `npm test` | Unit tests plus the API-flow test against the mock (Vitest) |
+| `npm run typecheck` / `npm run lint` | TypeScript and ESLint |
+
+---
+
+## Project structure
+
+```
+src/
+  app/                  routes only: (auth)/login, (console)/... thin pages
+  features/<module>/    api.ts · schemas.ts (DTO mapping + zod forms) · hooks.ts · components/
+    auth  companies  modules  master-data  geography  admins  doctors  notifications  overview  preferences
+  components/
+    ui/                 shadcn primitives (generated)
+    layout/             app shell, sidebar, top bar, command menu, page header
+    data-table/         typed DataTable, toolbar, search, status filter, pagination
+    forms/  feedback/  data-display/
+  lib/
+    http/               client (auth, refresh, envelope) · errors · normalize (tolerant DTO readers) · endpoints · query
+    tauri/              runtime detection · secure-store (Rust commands) · prefs (store plugin)
+    query/              QueryClient + query keys
+  stores/               preferences (persisted) and UI state
+  config/               env, navigation (sidebar + command menu + breadcrumbs)
+src-tauri/
+  src/lib.rs            plugins + command registration
+  src/commands/secure_store.rs   refresh token in Windows Credential Manager (keyring)
+  capabilities/         least-privilege permissions (+ generated http-api.json)
+  tauri.conf.json       window, CSP, bundle (msi + nsis)
+scripts/                sync-http-scope.mjs · mock-api.mjs
+```
+
+## How it works
+
+- **Session.** The access token lives in memory only. With *Keep me signed in*, the refresh token goes to
+  Windows Credential Manager through a Rust command, and only the `refresh_token` key is allowed.
+  At start-up the app exchanges it for a new access token. A `401` triggers one shared refresh followed
+  by a retry, and the app refreshes about a minute before the token expires. The API has no logout
+  endpoint, so sign-out clears memory, the vault and the query cache locally.
+- **Tolerant DTO mapping.** Until the contract is confirmed, `lib/http/normalize.ts` reads common
+  spellings (`id`, `name`/`fullName`, `active`/`status`, Spring `Page` or plain arrays, `{ success, data }` envelopes).
+  When an endpoint returns a plain array, lists page, search and filter locally so the UI behaves the same either way.
+- **Master data** screens are driven by configuration ([`features/master-data/resources.ts`](src/features/master-data/resources.ts)).
+  Changing a resource's fields updates its table, form, validation and request body together.
+- **Safety.** Deactivating a company or an admin requires typing its name or email. Notifications and doctor
+  verification ask for confirmation. A coloured environment badge is always visible.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `linker link.exe not found`, or `kernel32.lib` missing | Install the Windows SDK (see Prerequisites). |
+| `An Application Control policy has blocked this file` | Smart App Control is On (see the note above). |
+| `Turbopack is not supported on this platform` | Use the npm scripts: they pass `--webpack`. |
+| API calls fail with "not allowed to call this API address" | Rebuild after changing `NEXT_PUBLIC_API_BASE_URL`; the HTTP allowlist is generated at build time. |
+| Blank window in a release build | Open DevTools in a debug build and check for CSP errors. Adjust `app.security.csp` in `tauri.conf.json`. |

@@ -1,0 +1,145 @@
+# PharmaZ247 platform API: contract used by the desktop app
+
+Source: the OpenAPI spec published by the backend at `https://api-dev.pharmaz247.com/api-docs`
+(PharmAid360 API v1.0.0, read on 2026-11-10). The app uses exactly the 41 platform-admin endpoints below.
+`src/test/endpoint-coverage.test.ts` checks that every one is called, with nothing outside the list and
+the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this contract for offline work.
+
+---
+
+## Conventions
+
+| Topic | Contract | Where in the app |
+|---|---|---|
+| Base URL | `NEXT_PUBLIC_API_BASE_URL` + `/api/v1/...` | `src/lib/http/endpoints.ts` |
+| Success envelope | `{ nonce, status, message, error: null, payload: { count, data }, page: null }` | `unwrapEnvelope` in `src/lib/http/client.ts` |
+| List envelope | `page: { pageNo, limit, count, pageCount, data: [...] }` | `normalizePage` in `src/lib/http/normalize.ts` |
+| Error envelope | `error: { code, fields: [{ field, value, message }], system: { domain, message } }` | `errorFromBody` in `src/lib/http/errors.ts`; field errors appear under the matching form field |
+| Paging | Spring pageable: `page` (0-based), `size` | `toListQuery` in `src/lib/http/query.ts` |
+| IDs | UUID strings | |
+
+## Authentication
+
+| Scheme | Header | Endpoints |
+|---|---|---|
+| Platform JWT | `Authorization: Bearer <accessToken>` from `POST /auth/platform/login`; refreshed on 401 | `/auth/platform/me`, admins, all master data, BD geography, doctors |
+| Platform API key | `Authorization: ApiKey <PLATFORM_API_KEY>` | `GET /companies`, `GET`/`PUT /companies/{id}`, `PATCH /companies/status`, `GET`/`PUT /companies/{id}/modules`, `GET /modules`, `POST /notifications` (also accepts a SYSTEM_ADMIN JWT) |
+| Both | Bearer header **and** `apiKey` in the JSON body | `POST /companies` (onboarding) |
+
+The `PLATFORM_API_KEY` (server setting `pharmacare.platform.api-key`) is **not** built into the app.
+An admin enters it in **Preferences → Platform API key**, and it is stored in Windows Credential Manager
+(Rust command `secure_store`, key `platform_api_key`). Without it, the Companies and Modules screens
+show a "Platform API key needed" message with a link to Preferences.
+
+---
+
+## Endpoints
+
+### Auth (`PlatformAuthController`)
+
+| Method / path | Request | Response `payload.data` |
+|---|---|---|
+| `POST /auth/platform/login` | `{ email*, password*, rememberMe }` | `{ tokens: { accessToken, refreshToken, tokenType, expiresIn }, user: { id, email, firstName, lastName }, roleName }` |
+| `POST /auth/platform/refresh` | `{ refreshToken* }` | `{ accessToken, refreshToken, tokenType, expiresIn }` |
+| `GET /auth/platform/me` | none | `{ id, email, firstName, lastName, isActive, createdAt }` |
+
+### Platform admins (`PlatformAdminController`)
+
+| Method / path | Request | Response |
+|---|---|---|
+| `GET /platform/admins` | none (no paging; searched and paged in the app) | `[PlatformAdminResponse]` |
+| `POST /platform/admins` | `{ email*, password* (8–128), firstName* (≤100), lastName* (≤100) }` | `PlatformAdminResponse`; 409 `USER_ALREADY_EXISTS` |
+| `PATCH /platform/admins/{id}/deactivate` | none | void (there is no reactivate endpoint) |
+
+### Companies and modules (`PlatformCompanyController`, `PlatformModuleController`)
+
+| Method / path | Request | Response |
+|---|---|---|
+| `GET /platform/companies` | `?q` (name or tenantCode) `&active` `&page&size` | page of `CompanyResponse` |
+| `POST /platform/companies` | `OnboardingRequest`: see below | `OnboardingResponse { companyId, tenantCode, companyName, userId, … }` |
+| `GET /platform/companies/{id}` | none | `CompanyResponse` |
+| `PUT /platform/companies/{id}` | `{ name* (≤255), registrationNo, taxIdentificationNo, email, phone }` | `CompanyResponse` |
+| `PATCH /platform/companies/status` | `{ ids*: [uuid], active*: boolean }` (all or nothing; 404 if any id is missing) | void |
+| `GET /platform/companies/{id}/modules` | none | granted modules, each `ACTIVE`/`INACTIVE` |
+| `PUT /platform/companies/{id}/modules` | `{ modules*: [moduleKey], apiKey? }` (replaces the set) | message |
+| `GET /platform/modules` | none | `[{ key, label, description, category, sortOrder, isActive }]` |
+
+`CompanyResponse` contains:
+- `id`, `tenantCode`, `name`, `registrationNo`, `taxIdentificationNo`, `currencyCode`, `isActive`, `createdAt`
+- `modules[]`, `inactiveModules[]`
+- `createdBy { id, firstName, lastName, email }`
+- `superAdmin { firstName, lastName, email, phone }`
+- `mainBranch { id, name, branchCode, phone, email, streetAddress, postalCode, divisionId, districtId, cityId, addressLine, dgdaLicenseNo, dgdaIssueDate, dgdaExpiryDate, dgdaLicense { status: VALID|EXPIRING|EXPIRED|MISSING, expiryDate, daysUntilExpiry } }`
+
+**OnboardingRequest** (the six-step wizard in the app). `*` marks a required field.
+- **Company:** `companyName*` (≤255), `registrationNo`, `taxIdentificationNo`, `currencyCode` (`^[A-Z]{3}$`). The app never sends `tenantCode`; the backend generates it from the company name (`Acme Pharma Ltd.` → `ACME-PHARMA-LTD`, with `-2`, `-3`… added on collision) and returns it in `OnboardingResponse.tenantCode`.
+- **DGDA licence:** `dgdaLicenseNo*` (≤20), `dgdaLicenseType` (`FORM_7` or `FORM_7A`), `dgdaIssueDate`, `dgdaExpiryDate*`
+- **Main branch:** `branchName*`, `branchCode*`, `branchAddress*`, `divisionId`, `districtId`, `cityId`, `postalCode`, `branchPhone`, `branchEmail`, `gpsLat*`, `gpsLng*`
+- **Super admin:** `firstName*`, `lastName*`, `userName*`, `email`, `phone*`, `password*` (8–128)
+- **Other:** `modules` ([key]) and `apiKey*` (filled from the saved platform key)
+
+### Master data: dosage forms and units (`PlatformLookupAdminController`, Bearer)
+
+| Method / path | Request | Notes |
+|---|---|---|
+| `GET /platform/master-data/dosage-forms` | `?includeInactive=true` | `[LookupResponse { code, name, description, sortOrder, usedInProducts, extensions, isActive }]`, not paged |
+| `POST …/dosage-forms` | `{ name* (2–100), description (≤300), sortOrder }` | the server generates `code` |
+| `PUT …/dosage-forms/{code}` | `{ name, description, isActive, sortOrder }` | omitted fields are unchanged; used for activate/deactivate too |
+| `DELETE …/dosage-forms/{code}` | none | soft delete, 204 |
+| `GET /platform/master-data/units` | `?includeInactive=true` | same `LookupResponse` |
+| `POST …/units` | `{ code* (1–10, no spaces), name* (1–50), description (≤200), isFractional*, sortOrder }` | |
+| `PUT …/units/{code}` | `{ code, name, description, isFractional, isActive, sortOrder }` | |
+| `DELETE …/units/{code}` | none | soft delete, 204 |
+
+### Master data: manufacturers (`PlatformManufacturerAdminController`, Bearer)
+
+| Method / path | Request | Notes |
+|---|---|---|
+| `GET …/manufacturers` | `?name&isActive&country&licenseNumber&page&size` | page of `ManufacturerResponse { id, code, name, country, licenseNumber, contactEmail, contactPhone, notes, productsCount, createdAt, updatedAt, isActive }` |
+| `GET …/manufacturers/search` | `?q` | typeahead `[{ id, name }]`, used by the "Quick find" box |
+| `GET …/manufacturers/{id}` | none | loaded before editing |
+| `POST …/manufacturers` | `{ name* (3–150), country* (≤100), licenseNumber (≤50, alphanumeric), contactEmail (≤200), contactPhone (01XXXXXXXXX), notes (≤1000) }` | |
+| `PUT …/manufacturers/{id}` | same fields plus `isActive`, all optional | the app sends only the changed fields |
+| `PATCH …/manufacturers/{id}/status` | `{ isActive* }` | |
+| `DELETE …/manufacturers/{id}` | none | soft delete, 204 |
+
+### Master data: lab tests (`PlatformLabTestAdminController`, Bearer)
+
+| Method / path | Request | Notes |
+|---|---|---|
+| `GET …/lab-tests` | `?q&isActive&source&page&size` | page of `{ id, name, searchAliases, active, source: SEEDED\|ADMIN_ADDED\|DOCTOR_ADDED, createdAt, updatedAt, … }` |
+| `GET …/lab-tests/{id}` | none | loaded before editing |
+| `POST …/lab-tests` | `{ name* (≤150), searchAliases (≤255) }` | |
+| `PUT …/lab-tests/{id}` | `{ name, searchAliases, isActive }` | omitted fields are unchanged; `""` clears aliases |
+| `PATCH …/lab-tests/{id}/status` | `{ isActive* }` | |
+| `DELETE …/lab-tests/{id}` | none | retire, 204 |
+
+### BD geography (`PlatformBdGeographyController`, Bearer, read-only)
+
+| Method / path | Response |
+|---|---|
+| `GET …/bd/divisions` | `[{ id, code, name, bnName, sortOrder, divisionId, districtId, postalCode }]` |
+| `GET …/bd/divisions/{divisionId}/districts` | same shape |
+| `GET …/bd/divisions/{divisionId}/districts/{districtId}/cities` | same shape |
+
+### Doctors (`PlatformDoctorVerifyController`, Bearer)
+
+| Method / path | Response |
+|---|---|
+| `PATCH /platform/doctors/{id}/verify` | `DoctorProfileResponse` (name, BMDC no., verified…); 409 if already verified |
+| `PATCH /platform/doctors/{id}/unverify` | same; 409 if already unverified |
+
+There is no endpoint to list or search doctors, so the UI asks for the doctor's UUID.
+
+### Notifications (`PlatformNotificationController`)
+
+| Method / path | Request |
+|---|---|
+| `POST /platform/notifications` | `{ companyId, userId, doctorId, customerId, type*, title* (≤200), body* (≤2000), severity (INFO\|WARNING\|CRITICAL), actionUrl (≤500) }` |
+
+The endpoint creates one inbox row per call; there is no broadcast. The app sends one request per
+selected company with `companyId` and `type: GENERAL`.
+
+**Open question for the backend:** the description says "the caller supplies `companyId` and `userId`".
+Does a notification with only `companyId` reach the company's users, or is `userId` required? The
+admin API has no endpoint that lists a company's users.

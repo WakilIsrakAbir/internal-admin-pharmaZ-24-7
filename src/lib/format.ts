@@ -1,0 +1,40 @@
+import { format, formatDistanceToNow, isValid, parseISO } from "date-fns";
+
+function toDate(value: string | number | Date | null | undefined): Date | null {
+  if (value === null || value === undefined || value === "") return null;
+  const date = value instanceof Date ? value : typeof value === "number" ? new Date(value) : parseISO(value);
+  return isValid(date) ? date : null;
+}
+
+/** 12 Mar 2026 */
+export function formatDate(value: string | number | Date | null | undefined, fallback = "—") {
+  const date = toDate(value);
+  return date ? format(date, "d MMM yyyy") : fallback;
+}
+
+/** 12 Mar 2026, 14:05 */
+export function formatDateTime(value: string | number | Date | null | undefined, fallback = "—") {
+  const date = toDate(value);
+  return date ? format(date, "d MMM yyyy, HH:mm") : fallback;
+}
+
+/** "3 minutes ago" */
+export function formatRelative(value: string | number | Date | null | undefined, fallback = "—") {
+  const date = toDate(value);
+  return date ? formatDistanceToNow(date, { addSuffix: true }) : fallback;
+}
+
+export function formatNumber(value: number | null | undefined, fallback = "—") {
+  return typeof value === "number" ? new Intl.NumberFormat("en-US").format(value) : fallback;
+}
+
+/** "Acme Pharma Ltd" -> "AP" */
+export function initials(name: string | undefined | null) {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "")).toUpperCase() || "?";
+}
+
+export function pluralize(count: number, singular: string, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}

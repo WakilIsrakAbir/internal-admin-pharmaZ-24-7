@@ -1,0 +1,288 @@
+/**
+ * End-to-end check of the app's API layer (http client, auth modes, session, feature APIs
+ * and mappers) against scripts/mock-api.mjs, which mirrors the real PharmaZ247 contract.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const PORT = 4400 + Math.floor(Math.random() * 400);
+const PLATFORM_KEY = "test-platform-key";
+let server: ChildProcess;
+let doctorIds: string[] = [];
+
+beforeAll(async () => {
+  vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", `http://localhost:${PORT}`);
+  window.fetch = globalThis.fetch;
+  server = spawn(process.execPath, ["scripts/mock-api.mjs"], {
+    env: { ...process.env, MOCK_PORT: String(PORT), MOCK_DELAY: "0", MOCK_PLATFORM_API_KEY: PLATFORM_KEY },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("mock API did not start")), 10_000);
+    let output = "";
+    server.stdout!.on("data", (chunk: Buffer) => {
+      output += chunk.toString();
+      const ids = output.match(/Doctor ids: (.+)/);
+      if (ids) {
+        doctorIds = [...ids[1].matchAll(/([0-9a-f-]{36}) \((verified|unverified)\)/g)].map((m) => `${m[1]}|${m[2]}`);
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    server.on("error", reject);
+  });
+});
+
+afterAll(() => {
+  server?.kill();
+  vi.unstubAllEnvs();
+});
+
+async function load() {
+  const [session, store, platformKey, companies, modules, master, resources, geography, admins, doctors, notifications] =
+    await Promise.all([
+      import("@/features/auth/session"),
+      import("@/features/auth/session-store"),
+      import("@/features/platform-key/platform-key"),
+      import("@/features/companies/api"),
+      import("@/features/modules/api"),
+      import("@/features/master-data/api"),
+      import("@/features/master-data/resources"),
+      import("@/features/geography/api"),
+      import("@/features/admins/api"),
+      import("@/features/doctors/api"),
+      import("@/features/notifications/api"),
+    ]);
+  return { session, store, platformKey, companies, modules, master, resources, geography, admins, doctors, notifications };
+}
+
+describe("API flow against the mock server", () => {
+  it("rejects a wrong password with the server's message", async () => {
+    const { session } = await load();
+    await expect(
+      session.signIn({ identifier: "admin@pharmaz247.local", password: "wrong", remember: false }),
+    ).rejects.toMatchObject({ status: 401, message: "Invalid email or password" });
+  });
+
+  it("signs in (payload.data.tokens) and loads the profile with the login role", async () => {
+    const { session, store } = await load();
+    await session.signIn({ identifier: "admin@pharmaz247.local", password: "Admin@1234", remember: true });
+    const state = store.useSessionStore.getState();
+    expect(state.status).toBe("authenticated");
+    expect(state.profile).toMatchObject({ name: "Platform Owner", roles: ["SYSTEM_ADMIN"] });
+    expect(state.expiresAt).toBeGreaterThan(Date.now());
+  });
+
+  it("recovers from an invalid access token by refreshing", async () => {
+    const { store, admins } = await load();
+    store.useSessionStore.setState({ accessToken: "garbage" });
+    const list = await admins.adminsApi.list({ page: 1, size: 25, status: "all" });
+    expect(list.items.length).toBeGreaterThan(0);
+    expect(store.useSessionStore.getState().accessToken).not.toBe("garbage");
+  });
+
+  it("asks for the platform API key before calling ApiKey endpoints, then uses it", async () => {
+    const { modules, platformKey } = await load();
+    await expect(modules.modulesApi.catalog()).rejects.toMatchObject({ code: "PLATFORM_API_KEY_MISSING" });
+
+    await platformKey.savePlatformApiKey("wrong-key");
+    await expect(modules.modulesApi.catalog()).rejects.toMatchObject({ code: "PLATFORM_API_KEY_REJECTED" });
+
+    await platformKey.savePlatformApiKey(PLATFORM_KEY);
+    const catalog = await modules.modulesApi.catalog();
+    expect(catalog.map((m) => m.key)).toContain("SALES");
+    expect(catalog[0]).toMatchObject({ key: "SALES", label: "Sales", category: "OPERATIONS" });
+  });
+
+  it("lists, searches (q), filters (active) and pages companies from page.data", async () => {
+    const { companies } = await load();
+    const first = await companies.companiesApi.list({ page: 1, size: 10, status: "all" });
+    expect(first).toMatchObject({ serverPaginated: true, total: 35, totalPages: 4 });
+    expect(first.items).toHaveLength(10);
+    expect(first.items[0].dgda?.status).toBeDefined();
+
+    const inactive = await companies.companiesApi.list({ page: 1, size: 50, status: "inactive" });
+    expect(inactive.items.length).toBeGreaterThan(0);
+    expect(inactive.items.every((c) => !c.active)).toBe(true);
+
+    const search = await companies.companiesApi.list({ page: 1, size: 10, search: "padma", status: "all" });
+    expect(search.items.map((c) => c.name)).toEqual(["Padma Drug House"]);
+  });
+
+  it("onboards a company, edits it, toggles status and replaces its modules", async () => {
+    const { companies, geography } = await load();
+    const [division] = await geography.geographyApi.divisions();
+    const [district] = await geography.geographyApi.districts(division.id);
+    const [city] = await geography.geographyApi.cities(division.id, district.id);
+
+    const created = await companies.companiesApi.create({
+      companyName: "Test Pharmacy Ltd",
+      registrationNo: "",
+      taxIdentificationNo: "",
+      currencyCode: "BDT",
+      dgdaLicenseNo: "DL-777",
+      dgdaLicenseType: "FORM_7",
+      dgdaIssueDate: "2025-01-01",
+      dgdaExpiryDate: "2027-01-01",
+      branchName: "Main branch",
+      branchCode: "MAIN",
+      branchAddress: "Road 1",
+      divisionId: division.id,
+      districtId: district.id,
+      cityId: city.id,
+      postalCode: "",
+      branchPhone: "",
+      branchEmail: "",
+      gpsLat: "23.75",
+      gpsLng: "90.37",
+      firstName: "Test",
+      lastName: "Owner",
+      userName: "testowner",
+      email: "",
+      phone: "01711111111",
+      password: "Password1",
+      confirmPassword: "Password1",
+      modules: ["SALES", "INVENTORY"],
+    });
+    // The tenant code comes from the backend, generated from the company name.
+    expect(created).toMatchObject({ name: "Test Pharmacy Ltd", tenantCode: "TEST-PHARMACY-LTD" });
+    expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
+
+    const detail = await companies.companiesApi.get(created.id);
+    expect(detail).toMatchObject({ tenantCode: "TEST-PHARMACY-LTD", modules: ["SALES", "INVENTORY"], superAdmin: { name: "Test Owner" } });
+    expect(detail.mainBranch).toMatchObject({ cityId: city.id, address: "Road 1" });
+    expect(detail.dgda).toMatchObject({ number: "DL-777", status: "VALID" });
+
+    await companies.companiesApi.update(created.id, { name: "Test Pharmacy Limited", registrationNo: "R-1", taxIdentificationNo: "", email: "", phone: "" });
+    expect((await companies.companiesApi.get(created.id)).name).toBe("Test Pharmacy Limited");
+
+    await companies.companiesApi.setStatus([created.id], false);
+    expect((await companies.companiesApi.get(created.id)).active).toBe(false);
+
+    await companies.companiesApi.updateModules(created.id, ["POS", "ACCOUNTS"]);
+    expect((await companies.companiesApi.modules(created.id)).granted).toEqual(["POS", "ACCOUNTS"]);
+  });
+
+  it("lets the backend suffix the generated tenant code when the name is taken", async () => {
+    const { companies } = await load();
+    const again = await companies.companiesApi.create({
+      ...(await import("@/features/companies/schemas")).emptyOnboarding,
+      companyName: "Padma Drug House",
+      dgdaLicenseNo: "DL-1",
+      dgdaExpiryDate: "2027-01-01",
+      branchAddress: "Road 2",
+      gpsLat: "23.7",
+      gpsLng: "90.4",
+      firstName: "P",
+      lastName: "D",
+      userName: "padma2",
+      phone: "01711111112",
+      password: "Password1",
+      confirmPassword: "Password1",
+    });
+    expect(again.tenantCode).toBe("PADMA-DRUG-HOUSE-2");
+  });
+
+  it("surfaces validation errors from error.fields", async () => {
+    const { admins } = await load();
+    await expect(
+      admins.adminsApi.create({ firstName: "", lastName: "", email: "bad", password: "x", confirmPassword: "x" }),
+    ).rejects.toMatchObject({ status: 400, fieldErrors: { email: expect.any(String), firstName: expect.any(String) } });
+  });
+
+  it("runs lookup CRUD by code, with status via PUT { isActive }", async () => {
+    const { master, resources } = await load();
+    const units = resources.unitsResource;
+    await master.masterDataApi.create(units, { name: "Kilogram", code: "kg", description: "", isFractional: true, sortOrder: "9" });
+    const found = await master.masterDataApi.list(units, { page: 1, size: 50, search: "kilo", status: "all" });
+    expect(found.items).toHaveLength(1);
+    const kg = found.items[0];
+    expect(kg).toMatchObject({ id: "kg", values: { isFractional: true, sortOrder: "9" } });
+
+    await master.masterDataApi.update(units, kg, { ...kg.values, description: "SI unit of mass" }, ["description"]);
+    await master.masterDataApi.setStatus(units, kg, false);
+    const inactive = await master.masterDataApi.list(units, { page: 1, size: 50, status: "inactive" });
+    expect(inactive.items.find((u) => u.id === "kg")?.values.description).toBe("SI unit of mass");
+
+    await master.masterDataApi.remove(units, kg.id);
+    expect((await master.masterDataApi.list(units, { page: 1, size: 50, search: "kilo", status: "all" })).items).toHaveLength(0);
+
+    const forms = resources.dosageFormsResource;
+    await master.masterDataApi.create(forms, { name: "Lozenge", description: "", sortOrder: "" });
+    const lozenge = (await master.masterDataApi.list(forms, { page: 1, size: 50, search: "lozenge", status: "all" })).items[0];
+    expect(lozenge.id).toBe("LOZENGE");
+  });
+
+  it("filters manufacturers by name, quick-finds via /search, edits, toggles and deletes", async () => {
+    const { master, resources } = await load();
+    const manufacturers = resources.manufacturersResource;
+    const filtered = await master.masterDataApi.list(manufacturers, { page: 1, size: 25, search: "nodi", status: "all" });
+    expect(filtered.items.map((m) => m.values.name)).toEqual(["Nodi Pharmaceuticals"]);
+
+    const hits = await master.masterDataApi.typeahead(manufacturers, "shon");
+    expect(hits.map((h) => h.name)).toEqual(["Shonali Life Sciences"]);
+
+    const detail = await master.masterDataApi.get(manufacturers, hits[0].id);
+    expect(detail.values).toMatchObject({ country: "Bangladesh", code: expect.stringMatching(/^MFR-/) });
+
+    await master.masterDataApi.update(manufacturers, detail, { ...detail.values, notes: "Preferred supplier" }, ["notes"]);
+    expect((await master.masterDataApi.get(manufacturers, detail.id)).values.notes).toBe("Preferred supplier");
+
+    await master.masterDataApi.setStatus(manufacturers, detail, false);
+    const inactive = await master.masterDataApi.list(manufacturers, { page: 1, size: 50, status: "inactive" });
+    expect(inactive.items.some((m) => m.id === detail.id)).toBe(true);
+
+    await master.masterDataApi.remove(manufacturers, detail.id);
+    await expect(master.masterDataApi.get(manufacturers, detail.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("adds a lab test, deactivates it (PATCH status) and retires it", async () => {
+    const { master, resources } = await load();
+    const labTests = resources.labTestsResource;
+    await master.masterDataApi.create(labTests, { name: "Serum Ferritin", searchAliases: "iron ferritin" });
+    const [test] = (await master.masterDataApi.list(labTests, { page: 1, size: 25, search: "ferritin", status: "all" })).items;
+    expect(test.values).toMatchObject({ name: "Serum Ferritin", source: "ADMIN_ADDED" });
+    await master.masterDataApi.setStatus(labTests, test, false);
+    expect((await master.masterDataApi.get(labTests, test.id)).active).toBe(false);
+    await master.masterDataApi.remove(labTests, test.id);
+  });
+
+  it("creates and deactivates an admin", async () => {
+    const { admins } = await load();
+    await admins.adminsApi.create({ firstName: "New", lastName: "Admin", email: "new.admin@pharmaz247.local", password: "Password1", confirmPassword: "Password1" });
+    const list = await admins.adminsApi.list({ page: 1, size: 50, search: "new.admin", status: "all" });
+    expect(list.items[0]).toMatchObject({ name: "New Admin", active: true });
+    await admins.adminsApi.deactivate(list.items[0].id);
+    const after = await admins.adminsApi.list({ page: 1, size: 50, search: "new.admin", status: "all" });
+    expect(after.items[0].active).toBe(false);
+  });
+
+  it("verifies a doctor and returns the doctor's profile; 409 when already in that state", async () => {
+    const { doctors } = await load();
+    const unverified = doctorIds.find((d) => d.endsWith("|unverified"))!.split("|")[0];
+    const result = await doctors.doctorsApi.setVerification(unverified, "verify");
+    expect(result).toMatchObject({ verified: true, name: expect.stringMatching(/^Dr\. /), bmdcRegNo: expect.stringMatching(/^A-/) });
+    await expect(doctors.doctorsApi.setVerification(unverified, "verify")).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("sends a notification to each selected company", async () => {
+    const { notifications, companies } = await load();
+    const two = (await companies.companiesApi.list({ page: 1, size: 2, status: "all" })).items;
+    const result = await notifications.notificationsApi.broadcast({
+      title: "Maintenance",
+      body: "Tonight 11pm",
+      severity: "INFO",
+      actionUrl: "",
+      companies: two.map((c) => ({ id: c.id, name: c.name })),
+    });
+    expect(result.sent).toHaveLength(2);
+    expect(result.failed).toHaveLength(0);
+  });
+
+  it("signs out locally and stops sending the token", async () => {
+    const { session, store, admins } = await load();
+    await session.signOut();
+    expect(store.useSessionStore.getState().status).toBe("anonymous");
+    await expect(admins.adminsApi.list({ page: 1, size: 10, status: "all" })).rejects.toMatchObject({ status: 401 });
+  });
+});
