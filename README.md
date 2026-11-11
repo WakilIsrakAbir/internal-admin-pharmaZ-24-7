@@ -18,7 +18,8 @@ The build plan is in [Plan.md](Plan.md). The request and response fields the app
 |---|---|
 | Screens: login, overview, companies (list, onboarding, profile, modules), manufacturers, lab tests, dosage forms, units, BD geography, **POS events**, notifications, platform admins, preferences | Built. Checked in a browser against the mock API, with no console errors. |
 | Module Catalog, Doctor Verification | Show **"Coming soon"** with a back button (marked "Soon" in the sidebar), until their content is defined. |
-| API layer, session and token refresh | 78 automated tests pass, including a full flow over HTTP against the mock API. |
+| Company onboarding | One page with four sections (company and DGDA licence, super admin, main branch with an OpenStreetMap pin, modules and API key), a live checklist and a sticky Create bar. Fields follow the web admin's onboarding form. |
+| API layer, session and token refresh | 90 automated tests pass, including a full flow over HTTP against the mock API. |
 | Endpoint compliance | All 41 endpoints are used, nothing else, each with the authentication scheme the spec requires (`src/test/endpoint-coverage.test.ts`). |
 | `next build` static export (17 routes), TypeScript, ESLint | Passing |
 | Rust side: secure token storage, plugins, capabilities, CSP, icons | Compiles cleanly (`cargo check`, `clippy -D warnings`, `fmt`). Checked in both `tauri:dev` and the **release build**: sign-in goes through the Rust HTTP plugin, the token is saved to and restored from Windows Credential Manager, and the release CSP raised no errors. |

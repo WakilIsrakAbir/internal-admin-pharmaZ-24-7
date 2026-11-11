@@ -1,123 +1,140 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, KeyRoundIcon } from "lucide-react";
-import Link from "next/link";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  BoxesIcon,
+  Building2Icon,
+  CheckIcon,
+  InfoIcon,
+  KeyRoundIcon,
+  ShieldCheckIcon,
+  StoreIcon,
+  UserRoundCogIcon,
+  type LucideIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
-import { DescriptionList } from "@/components/data-display/description-list";
 import { applyServerErrors } from "@/components/forms/server-errors";
 import { PageHeader } from "@/components/layout/page-header";
-import { useGeoNames } from "@/features/geography/hooks";
 import { useModuleCatalog } from "@/features/modules/hooks";
 import { usePlatformKeyStatus } from "@/features/platform-key/platform-key";
-import { formatDate } from "@/lib/format";
+import { ApiError, PLATFORM_API_KEY_MISSING, PLATFORM_API_KEY_REJECTED } from "@/lib/http/client";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { useCreateCompany } from "../hooks";
-import { emptyOnboarding, onboardingFields, onboardingSchema, type OnboardingValues } from "../schemas";
-import { OnboardingSectionFields, type OnboardingSection } from "./onboarding-sections";
+import { toServerModuleKeys } from "../onboarding-modules";
+import {
+  emptyOnboarding,
+  ONBOARDING_SECTIONS,
+  onboardingFields,
+  onboardingSchema,
+  type OnboardingSectionId,
+  type OnboardingValues,
+} from "../schemas";
+import { AdminFields, BranchFields, CompanyFields, ModuleFields, SectionCard, type SectionProgress } from "./onboarding-sections";
 
-interface Step {
-  id: OnboardingSection | "review";
-  title: string;
-  description: string;
-  fields: (keyof OnboardingValues)[];
+type FieldName = keyof OnboardingValues;
+
+const SECTION_META: Record<OnboardingSectionId, { icon: LucideIcon; description: string }> = {
+  company: { icon: Building2Icon, description: "Legal identity, currency and the main branch's DGDA licence." },
+  admin: { icon: UserRoundCogIcon, description: "The company's first user. Gets the SUPER_ADMIN role with every permission." },
+  branch: { icon: StoreIcon, description: "Where the company starts trading: address, map pin and contact." },
+  modules: { icon: BoxesIcon, description: "Activate the modules this company has paid for, and the key that authorises onboarding." },
+};
+
+// Per-field rules straight from the schema, so the checklist can never drift from validation.
+const shape = onboardingSchema.shape;
+const fieldOk = (field: FieldName, value: unknown) => shape[field].safeParse(value).success;
+const isRequired = (field: FieldName) => !fieldOk(field, Array.isArray(emptyOnboarding[field]) ? [] : "");
+
+function sectionProgress(fields: readonly FieldName[], values: OnboardingValues, extra?: { done: boolean }): SectionProgress {
+  const required = fields.filter(isRequired);
+  let done = required.filter((field) => fieldOk(field, values[field])).length;
+  let total = required.length;
+  if (extra) {
+    total += 1;
+    if (extra.done) done += 1;
+  }
+  return { done, required: total, complete: done === total && fields.every((field) => fieldOk(field, values[field])) };
 }
 
-const STEPS: Step[] = [
-  { id: "company", title: "Company", description: "Legal identity and currency", fields: ["companyName", "registrationNo", "taxIdentificationNo", "currencyCode"] },
-  { id: "license", title: "DGDA licence", description: "Main branch drug licence", fields: ["dgdaLicenseNo", "dgdaLicenseType", "dgdaIssueDate", "dgdaExpiryDate"] },
-  {
-    id: "branch",
-    title: "Main branch",
-    description: "Address, contact and location",
-    fields: ["branchName", "branchCode", "branchAddress", "divisionId", "districtId", "cityId", "postalCode", "branchPhone", "branchEmail", "gpsLat", "gpsLng"],
-  },
-  { id: "admin", title: "Super admin", description: "The company's first user", fields: ["firstName", "lastName", "userName", "phone", "email", "password", "confirmPassword"] },
-  { id: "modules", title: "Modules", description: "What the company can use", fields: ["modules"] },
-  { id: "review", title: "Review", description: "Check and create", fields: [] },
+function scrollToSection(id: OnboardingSectionId) {
+  document.getElementById(`onboard-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+const CREATES: { icon: LucideIcon; title: string; text: string }[] = [
+  { icon: Building2Icon, title: "Company", text: "Tenant code is generated by the server." },
+  { icon: StoreIcon, title: "Main branch", text: "With its DGDA licence and map location." },
+  { icon: ShieldCheckIcon, title: "SUPER_ADMIN role", text: "Seeded with full permissions." },
+  { icon: UserRoundCogIcon, title: "Super admin user", text: "Signs in with the username and password." },
+  { icon: BoxesIcon, title: "Module subscriptions", text: "Only the modules ticked here." },
 ];
-
-function Review({ values }: { values: OnboardingValues }) {
-  const geo = useGeoNames(values.divisionId || undefined, values.districtId || undefined, values.cityId || undefined);
-  const catalog = useModuleCatalog();
-  const moduleNames = values.modules.map((key) => catalog.data?.find((m) => m.key === key)?.label ?? key);
-  const section = (title: string, items: Parameters<typeof DescriptionList>[0]["items"]) => (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">{title}</h3>
-      <DescriptionList items={items} />
-    </section>
-  );
-
-  return (
-    <div className="flex flex-col gap-6">
-      {section("Company", [
-        { label: "Company name", value: values.companyName, wide: true },
-        { label: "Tenant code", value: <span className="text-muted-foreground">Generated by the server after creation</span> },
-        { label: "Currency", value: values.currencyCode },
-        { label: "Registration no.", value: values.registrationNo },
-        { label: "TIN", value: values.taxIdentificationNo },
-      ])}
-      {section("DGDA licence", [
-        { label: "Licence number", value: values.dgdaLicenseNo },
-        { label: "Type", value: values.dgdaLicenseType.replace("FORM_", "Form ") },
-        { label: "Issue date", value: formatDate(values.dgdaIssueDate, "") },
-        { label: "Expiry date", value: formatDate(values.dgdaExpiryDate, "") },
-      ])}
-      {section("Main branch", [
-        { label: "Branch", value: `${values.branchName} (${values.branchCode})`, wide: true },
-        { label: "Address", value: values.branchAddress, wide: true },
-        { label: "Area", value: [geo.city, geo.district, geo.division].filter(Boolean).join(", ") },
-        { label: "Postal code", value: values.postalCode },
-        { label: "Phone", value: values.branchPhone },
-        { label: "Email", value: values.branchEmail },
-        { label: "GPS", value: values.gpsLat && values.gpsLng ? `${values.gpsLat}, ${values.gpsLng}` : "" },
-      ])}
-      {section("Super admin", [
-        { label: "Name", value: `${values.firstName} ${values.lastName}` },
-        { label: "Username", value: values.userName },
-        { label: "Mobile", value: values.phone },
-        { label: "Email", value: values.email },
-      ])}
-      {section("Modules", [{ label: `${moduleNames.length} selected`, value: moduleNames.join(", ") || "None", wide: true }])}
-    </div>
-  );
-}
 
 export function OnboardCompanyView() {
   const router = useRouter();
-  const [stepIndex, setStepIndex] = useState(0);
   const create = useCreateCompany();
+  const catalog = useModuleCatalog();
   const keyStatus = usePlatformKeyStatus();
+  const formRef = useRef<HTMLFormElement>(null);
+  const keyInputRef = useRef<HTMLInputElement>(null);
+  const [keyInvalid, setKeyInvalid] = useState(false);
+
   const form = useForm<OnboardingValues>({
     resolver: zodResolver(onboardingSchema),
     defaultValues: emptyOnboarding,
     mode: "onTouched",
+    shouldFocusError: false,
   });
   const values = useWatch({ control: form.control }) as OnboardingValues;
 
-  const step = STEPS[stepIndex];
-  const isReview = step.id === "review";
+  const keyReady = keyStatus === "set";
+  const progress = Object.fromEntries(
+    ONBOARDING_SECTIONS.map((section) => [
+      section.id,
+      sectionProgress(section.fields, values, section.id === "modules" ? { done: keyReady } : undefined),
+    ]),
+  ) as Record<OnboardingSectionId, SectionProgress>;
+  const totals = Object.values(progress).reduce((sum, p) => ({ done: sum.done + p.done, required: sum.required + p.required }), { done: 0, required: 0 });
+  const percent = totals.required ? Math.round((totals.done / totals.required) * 100) : 0;
+  const remaining = totals.required - totals.done;
 
-  async function next() {
-    if (await form.trigger(step.fields, { shouldFocus: true })) setStepIndex((i) => Math.min(i + 1, STEPS.length - 1));
+  /** After errors render: bring the first invalid control into view and focus it. */
+  function revealFirstError() {
+    window.setTimeout(() => {
+      const target = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      target?.focus({ preventScroll: true });
+    }, 60);
+  }
+
+  function revealKey() {
+    setKeyInvalid(true);
+    scrollToSection("modules");
+    window.setTimeout(() => keyInputRef.current?.focus({ preventScroll: true }), 300);
   }
 
   async function submit(formValues: OnboardingValues) {
+    if (!keyReady) {
+      revealKey();
+      notify.error(new Error("Paste the platform API key in section 4 and save it, then create the company."), "Platform API key needed");
+      return;
+    }
+    // Form ids -> the server's own module keys; modules its catalog doesn't offer are dropped.
+    const payload = { ...formValues, modules: toServerModuleKeys(formValues.modules, catalog.data) };
     try {
-      const company = await create.mutateAsync(formValues);
+      const company = await create.mutateAsync(payload);
       router.push(company.id ? `/companies/detail?id=${encodeURIComponent(company.id)}` : "/companies");
     } catch (error) {
-      if (applyServerErrors(form.setError, error, onboardingFields)) {
-        const firstField = onboardingFields.find((field) => form.getFieldState(field).error);
-        const target = STEPS.findIndex((s) => firstField && s.fields.includes(firstField));
-        if (target >= 0) setStepIndex(target);
+      if (error instanceof ApiError && (error.code === PLATFORM_API_KEY_MISSING || error.code === PLATFORM_API_KEY_REJECTED)) {
+        revealKey();
+        notify.error(error, "Platform API key problem");
+      } else if (applyServerErrors(form.setError, error, onboardingFields)) {
+        revealFirstError();
         notify.error(error, "Please fix the highlighted fields");
       } else {
         notify.error(error, "Couldn't onboard the company");
@@ -125,118 +142,169 @@ export function OnboardCompanyView() {
     }
   }
 
+  function invalid() {
+    revealFirstError();
+    if (!keyReady) setKeyInvalid(true);
+  }
+
+  const sectionBody: Record<OnboardingSectionId, React.ReactNode> = {
+    company: <CompanyFields form={form} />,
+    admin: <AdminFields form={form} />,
+    branch: <BranchFields form={form} />,
+    modules: <ModuleFields form={form} keyInputRef={keyInputRef} keyInvalid={keyInvalid && !keyReady} />,
+  };
+
   return (
     <>
       <PageHeader
         back={{ href: "/companies", label: "Companies" }}
         title="Onboard a company"
-        description="Creates the company, its main branch, the super admin user and its module subscriptions in one step."
+        description="One form creates the company, its main branch, the super admin and its module subscriptions together."
       />
 
-      {keyStatus === "missing" && (
-        <Alert className="mb-6 max-w-4xl">
-          <KeyRoundIcon />
-          <AlertDescription>
-            Onboarding needs the platform API key.{" "}
-            <Link href="/preferences" className="font-medium text-primary underline-offset-4 hover:underline">
-              Add it in Preferences
-            </Link>{" "}
-            before creating the company.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <ol className="flex flex-col gap-1" aria-label="Onboarding steps">
-          {STEPS.map((s, index) => {
-            const done = index < stepIndex;
-            const current = index === stepIndex;
-            return (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  disabled={index > stepIndex}
-                  onClick={() => setStepIndex(index)}
-                  aria-current={current ? "step" : undefined}
-                  className={cn(
-                    "flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
-                    current ? "bg-card shadow-xs ring-1 ring-border" : "hover:bg-accent/60 disabled:hover:bg-transparent",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums",
-                      done && "border-primary bg-primary text-primary-foreground",
-                      current && "border-primary text-primary",
-                      !done && !current && "text-muted-foreground",
-                    )}
-                  >
-                    {done ? <CheckIcon className="size-3.5" /> : index + 1}
-                  </span>
-                  <span className="flex flex-col">
-                    <span className={cn("text-sm font-medium", !current && !done && "text-muted-foreground")}>{s.title}</span>
-                    <span className="text-xs text-muted-foreground">{s.description}</span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
         <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (isReview) void form.handleSubmit(submit)();
-            else void next();
-          }}
+          ref={formRef}
+          onSubmit={(event) => void form.handleSubmit(submit, invalid)(event)}
           noValidate
+          className="flex min-w-0 flex-col gap-6"
         >
-          <Card className="max-w-4xl">
+          {ONBOARDING_SECTIONS.map((section, index) => (
+            <SectionCard
+              key={section.id}
+              id={section.id}
+              step={index + 1}
+              icon={SECTION_META[section.id].icon}
+              title={section.title}
+              description={SECTION_META[section.id].description}
+              progress={progress[section.id]}
+            >
+              {sectionBody[section.id]}
+            </SectionCard>
+          ))}
+
+          {/* Action bar: stays at the bottom of the window while the form scrolls. */}
+          <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card/95 px-4 py-3 shadow-lg backdrop-blur supports-backdrop-filter:bg-card/80">
+            <div className="flex min-w-0 items-center gap-3">
+              <ProgressRing percent={percent} />
+              <div className="flex flex-col">
+                <span className="text-sm font-medium">{remaining === 0 ? "Ready to create" : `${remaining} required ${remaining === 1 ? "item" : "items"} left`}</span>
+                <span className="text-xs text-muted-foreground">Nothing is saved until you click Create company.</span>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="ghost" asChild>
+                <Link href="/companies">Cancel</Link>
+              </Button>
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending ? <Spinner data-icon="inline-start" /> : <CheckIcon data-icon="inline-start" />}
+                {create.isPending ? "Creating…" : "Create company"}
+              </Button>
+            </div>
+          </div>
+        </form>
+
+        <aside className="flex flex-col gap-4 lg:sticky lg:top-6" aria-label="Onboarding checklist">
+          <Card size="sm">
             <CardHeader>
-              <CardTitle>{isReview ? "Review and create" : step.title}</CardTitle>
-              <CardDescription>
-                {isReview
-                  ? "Check the details. You can go back to any step to change them."
-                  : `Step ${stepIndex + 1} of ${STEPS.length}: ${step.description.toLowerCase()}.`}
+              <CardTitle>Checklist</CardTitle>
+              <CardDescription className="tabular-nums">
+                {totals.done} of {totals.required} required items done
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              {isReview ? (
-                <Review values={values} />
-              ) : (
-                <OnboardingSectionFields
-                  key={step.id}
-                  section={step.id as OnboardingSection}
-                  control={form.control}
-                  setValue={form.setValue}
-                />
+            <CardContent className="flex flex-col gap-3">
+              <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${percent}%` }} />
+              </div>
+              <ol className="-mx-2 flex flex-col">
+                {ONBOARDING_SECTIONS.map((section, index) => {
+                  const p = progress[section.id];
+                  return (
+                    <li key={section.id}>
+                      <button
+                        type="button"
+                        onClick={() => scrollToSection(section.id)}
+                        className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent"
+                      >
+                        <span
+                          className={cn(
+                            "flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums",
+                            p.complete ? "border-success bg-success text-white" : "text-muted-foreground",
+                          )}
+                        >
+                          {p.complete ? <CheckIcon className="size-3.5" /> : index + 1}
+                        </span>
+                        <span className="flex-1 text-sm">{section.title}</span>
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {p.done}/{p.required}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+              {!keyReady && keyStatus !== "unknown" && (
+                <button
+                  type="button"
+                  onClick={revealKey}
+                  className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-left text-xs text-foreground"
+                >
+                  <KeyRoundIcon className="size-4 shrink-0 text-warning" />
+                  Platform API key isn&apos;t saved on this PC yet.
+                </button>
               )}
             </CardContent>
-            <CardFooter className="justify-between border-t">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={stepIndex === 0 || create.isPending}
-                onClick={() => setStepIndex((i) => Math.max(0, i - 1))}
-              >
-                <ArrowLeftIcon data-icon="inline-start" />
-                Back
-              </Button>
-              {isReview ? (
-                <Button type="submit" disabled={create.isPending}>
-                  {create.isPending ? <Spinner data-icon="inline-start" /> : <CheckIcon data-icon="inline-start" />}
-                  Create company
-                </Button>
-              ) : (
-                <Button type="submit">
-                  Continue
-                  <ArrowRightIcon data-icon="inline-end" />
-                </Button>
-              )}
-            </CardFooter>
           </Card>
-        </form>
+
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>What gets created</CardTitle>
+              <CardDescription>In one transaction: if any part fails, nothing is created.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="flex flex-col gap-3">
+                {CREATES.map(({ icon: Icon, title, text }) => (
+                  <li key={title} className="flex gap-3">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                      <Icon className="size-4" />
+                    </span>
+                    <span className="flex flex-col">
+                      <span className="text-sm font-medium">{title}</span>
+                      <span className="text-xs text-muted-foreground">{text}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+
+          <p className="flex gap-2 px-1 text-xs text-muted-foreground">
+            <InfoIcon className="size-4 shrink-0" />
+            Companies can&apos;t sign up on their own; only PharmaZ247 platform admins onboard them.
+          </p>
+        </aside>
       </div>
     </>
+  );
+}
+
+function ProgressRing({ percent }: { percent: number }) {
+  const radius = 15;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <svg viewBox="0 0 36 36" className="size-9 shrink-0 -rotate-90" aria-hidden>
+      <circle cx="18" cy="18" r={radius} fill="none" strokeWidth="3.5" className="stroke-muted" />
+      <circle
+        cx="18"
+        cy="18"
+        r={radius}
+        fill="none"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - percent / 100)}
+        className={cn("transition-[stroke-dashoffset] duration-300", percent === 100 ? "stroke-success" : "stroke-primary")}
+      />
+    </svg>
   );
 }

@@ -115,7 +115,7 @@ describe("API flow against the mock server", () => {
     const created = await companies.companiesApi.create({
       companyName: "Test Pharmacy Ltd",
       registrationNo: "",
-      taxIdentificationNo: "",
+      taxIdentificationNo: "123456789012",
       currencyCode: "BDT",
       dgdaLicenseNo: "DL-777",
       dgdaLicenseType: "FORM_7",
@@ -135,10 +135,9 @@ describe("API flow against the mock server", () => {
       firstName: "Test",
       lastName: "Owner",
       userName: "testowner",
-      email: "",
+      email: "owner@test-pharmacy.example",
       phone: "01711111111",
       password: "Password1",
-      confirmPassword: "Password1",
       modules: ["SALES", "INVENTORY"],
     });
     // The tenant code comes from the backend, generated from the company name.
@@ -167,15 +166,17 @@ describe("API flow against the mock server", () => {
       companyName: "Padma Drug House",
       dgdaLicenseNo: "DL-1",
       dgdaExpiryDate: "2027-01-01",
+      branchName: "Padma Main",
+      branchCode: "PADMA-MAIN",
       branchAddress: "Road 2",
       gpsLat: "23.7",
       gpsLng: "90.4",
       firstName: "P",
       lastName: "D",
       userName: "padma2",
+      email: "padma2@example.com",
       phone: "01711111112",
       password: "Password1",
-      confirmPassword: "Password1",
     });
     expect(again.tenantCode).toBe("PADMA-DRUG-HOUSE-2");
   });

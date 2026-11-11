@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { extractArray, isRecord, pick, readActive, readId, readNumber, readString, type Json } from "@/lib/http/normalize";
+import { DEFAULT_ONBOARDING_MODULES } from "./onboarding-modules";
 
 // ---------------------------------------------------------------------------
 // Model: CompanyResponse (GET/PUT /platform/companies/{id}, list items)
@@ -163,47 +164,55 @@ const coordinate = (label: string, limit: number) =>
     .refine((v) => Number.isFinite(Number(v)) && Math.abs(Number(v)) <= limit, `Enter a ${label.toLowerCase()} between -${limit} and ${limit}.`);
 const REGISTRATION = /^[a-zA-Z0-9\s.\-/]*$/;
 
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const choose = (label: string) => z.string().min(1, `Select the ${label}.`);
+
 /**
- * OnboardingRequest (POST /platform/companies). Field names match the API, so server field
- * errors map 1:1. `tenantCode` is never sent: the backend generates it from the company name
+ * OnboardingRequest (POST /platform/companies), filled on one page. Field names match the API,
+ * so server field errors map 1:1. Required fields follow the PharmaZ247 web admin's onboarding
+ * form, which is stricter than the API in places (TIN, licence type, division/district/city,
+ * super admin email); lengths and patterns follow the OpenAPI spec.
+ *
+ * `tenantCode` is never sent: the backend generates it from the company name
  * ("Acme Pharma Ltd." → "ACME-PHARMA-LTD", "-2"… on collision) and returns it.
  */
 export const onboardingSchema = z
   .object({
-    // Company
+    // Company information
     companyName: required("Company name", 255),
-    registrationNo: text(100).regex(REGISTRATION, "Use letters, numbers, spaces and . - / only."),
-    taxIdentificationNo: text(100).regex(REGISTRATION, "Use letters, numbers, spaces and . - / only."),
-    currencyCode: z.string().trim().regex(/^[A-Z]{3}$/, "Use a 3-letter currency code, e.g. BDT."),
-    // DGDA licence (main branch)
+    taxIdentificationNo: required("TIN", 100).regex(REGISTRATION, "Use letters, numbers, spaces and . - / only."),
     dgdaLicenseNo: required("DGDA licence number", 20),
-    dgdaLicenseType: z.enum(["", "FORM_7", "FORM_7A"]),
-    dgdaIssueDate: z.string(),
-    dgdaExpiryDate: z.string().min(1, "Enter the licence expiry date."),
-    // Main branch
-    branchName: required("Branch name", 255),
-    branchCode: required("Branch code", 50),
-    branchAddress: required("Branch address", 2000),
-    divisionId: z.string(),
-    districtId: z.string(),
-    cityId: z.string(),
-    postalCode: text(20),
-    branchPhone: text(30),
-    branchEmail: optionalEmail,
-    gpsLat: coordinate("Latitude", 90),
-    gpsLng: coordinate("Longitude", 180),
-    // Super admin
+    // Boolean(v), not `v !== ""`: a type-guard refine would drop "" from the form's value type.
+    dgdaLicenseType: z.enum(["", "FORM_7", "FORM_7A"]).refine((v) => Boolean(v), "Select the licence type."),
+    dgdaIssueDate: z.string().refine((v) => v === "" || DATE.test(v), "Enter a valid date."),
+    dgdaExpiryDate: z.string().regex(DATE, "Enter the licence expiry date."),
+    registrationNo: text(100).regex(REGISTRATION, "Use letters, numbers, spaces and . - / only."),
+    currencyCode: z.string().trim().regex(/^[A-Z]{3}$/, "Select a currency."),
+    // Super admin account
     firstName: required("First name", 100),
     lastName: required("Last name", 100),
-    userName: required("Username", 100),
-    email: optionalEmail,
-    phone: z.string().trim().refine((v) => BD_MOBILE.test(cleanPhone(v)), "Enter a valid Bangladesh mobile number."),
+    userName: required("Username", 100).regex(/^\S+$/, "No spaces."),
+    email: z.email("Enter a valid email address."),
+    phone: z.string().trim().refine((v) => BD_MOBILE.test(cleanPhone(v)), "Enter an 11-digit mobile number, e.g. 01712345678."),
     password: z.string().min(8, "Use at least 8 characters.").max(128, "Use at most 128 characters."),
-    confirmPassword: z.string(),
-    // Modules
+    // Main branch
+    branchName: required("Branch name", 255),
+    branchCode: required("Branch code", 50).regex(/^[A-Za-z0-9_-]+$/, "Letters, numbers, - and _ only."),
+    divisionId: choose("division"),
+    districtId: choose("district"),
+    cityId: choose("city / upazila"),
+    postalCode: text(20).regex(/^\d*$/, "Digits only."),
+    branchAddress: required("Street address", 2000),
+    gpsLat: coordinate("Latitude", 90),
+    gpsLng: coordinate("Longitude", 180),
+    branchPhone: z
+      .string()
+      .trim()
+      .refine((v) => v === "" || BD_MOBILE.test(cleanPhone(v)), "Enter an 11-digit mobile number, e.g. 01712345678."),
+    branchEmail: optionalEmail,
+    // Module subscriptions
     modules: z.array(z.string()),
   })
-  .refine((v) => v.password === v.confirmPassword, { path: ["confirmPassword"], message: "Passwords don't match." })
   .refine((v) => !v.dgdaIssueDate || !v.dgdaExpiryDate || v.dgdaExpiryDate > v.dgdaIssueDate, {
     path: ["dgdaExpiryDate"],
     message: "Expiry must be after the issue date.",
@@ -213,35 +222,63 @@ export type OnboardingValues = z.infer<typeof onboardingSchema>;
 
 export const emptyOnboarding: OnboardingValues = {
   companyName: "",
-  registrationNo: "",
   taxIdentificationNo: "",
-  currencyCode: "BDT",
   dgdaLicenseNo: "",
   dgdaLicenseType: "",
   dgdaIssueDate: "",
   dgdaExpiryDate: "",
-  branchName: "Main branch",
-  branchCode: "MAIN",
-  branchAddress: "",
-  divisionId: "",
-  districtId: "",
-  cityId: "",
-  postalCode: "",
-  branchPhone: "",
-  branchEmail: "",
-  gpsLat: "",
-  gpsLng: "",
+  registrationNo: "",
+  currencyCode: "BDT",
   firstName: "",
   lastName: "",
   userName: "",
   email: "",
   phone: "",
   password: "",
-  confirmPassword: "",
-  modules: [],
+  branchName: "",
+  branchCode: "",
+  divisionId: "",
+  districtId: "",
+  cityId: "",
+  postalCode: "",
+  branchAddress: "",
+  gpsLat: "",
+  gpsLng: "",
+  branchPhone: "",
+  branchEmail: "",
+  // Ids from ONBOARDING_MODULES; mapped to the server's keys on submit (toServerModuleKeys).
+  modules: [...DEFAULT_ONBOARDING_MODULES],
 };
 
 export const onboardingFields = Object.keys(emptyOnboarding) as (keyof OnboardingValues)[];
+
+/** The page's four sections and the fields each one owns (for progress and error navigation). */
+export const ONBOARDING_SECTIONS = [
+  {
+    id: "company",
+    title: "Company information",
+    fields: ["companyName", "taxIdentificationNo", "dgdaLicenseNo", "dgdaLicenseType", "dgdaIssueDate", "dgdaExpiryDate", "registrationNo", "currencyCode"],
+  },
+  { id: "admin", title: "Super admin account", fields: ["firstName", "lastName", "userName", "email", "phone", "password"] },
+  {
+    id: "branch",
+    title: "Main branch",
+    fields: ["branchName", "branchCode", "divisionId", "districtId", "cityId", "postalCode", "branchAddress", "gpsLat", "gpsLng", "branchPhone", "branchEmail"],
+  },
+  { id: "modules", title: "Module subscriptions & API key", fields: ["modules"] },
+] as const satisfies readonly { id: string; title: string; fields: readonly (keyof OnboardingValues)[] }[];
+
+export type OnboardingSectionId = (typeof ONBOARDING_SECTIONS)[number]["id"];
+
+/** "PharmaZ247 Dhanmondi" -> "PHARMAZ247-DHANMONDI" (≤ 30 chars), the auto branch code. */
+export function branchCodeFrom(name: string) {
+  return name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 30)
+    .replace(/-+$/g, "");
+}
 
 const optional = (value: string) => (value.trim() === "" ? undefined : value.trim());
 
@@ -253,11 +290,11 @@ export function toOnboardingPayload(v: OnboardingValues, apiKey: string): Json {
   return {
     companyName: v.companyName.trim(),
     registrationNo: optional(v.registrationNo),
-    taxIdentificationNo: optional(v.taxIdentificationNo),
+    taxIdentificationNo: v.taxIdentificationNo.trim(),
     dgdaLicenseNo: v.dgdaLicenseNo.trim(),
     currencyCode: v.currencyCode.trim(),
     userName: v.userName.trim(),
-    email: optional(v.email),
+    email: v.email.trim(),
     firstName: v.firstName.trim(),
     lastName: v.lastName.trim(),
     phone: cleanPhone(v.phone),
@@ -272,7 +309,7 @@ export function toOnboardingPayload(v: OnboardingValues, apiKey: string): Json {
     districtId: optional(v.districtId),
     cityId: optional(v.cityId),
     postalCode: optional(v.postalCode),
-    branchPhone: optional(v.branchPhone),
+    branchPhone: optional(cleanPhone(v.branchPhone)),
     branchEmail: optional(v.branchEmail),
     apiKey,
     dgdaExpiryDate: v.dgdaExpiryDate,

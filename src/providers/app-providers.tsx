@@ -17,7 +17,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         <TooltipProvider delayDuration={300}>
           <SessionBootstrap />
           {children}
-          <Toaster position="bottom-right" closeButton />
+          {/* Lifted above sticky action bars (e.g. onboarding's Create company) so toasts never cover them. */}
+          <Toaster position="bottom-right" closeButton offset={{ bottom: 96, right: 24 }} />
         </TooltipProvider>
         <ReactQueryDevtools buttonPosition="bottom-left" initialIsOpen={false} />
       </QueryClientProvider>

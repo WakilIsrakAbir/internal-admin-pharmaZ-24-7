@@ -17,7 +17,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar />
         <OfflineBanner />
-        <main className="min-h-0 flex-1 overflow-y-auto bg-canvas">
+        {/* `relative`: makes main the containing block of absolutely positioned descendants (e.g. the
+            hidden inputs Radix renders for checkboxes and selects) so they scroll and clip inside
+            it. Without it they stretch the document, and scrollIntoView/focus shift the whole shell. */}
+        <main className="relative min-h-0 flex-1 overflow-y-auto bg-canvas">
           <div className="mx-auto w-full max-w-[1440px] px-6 py-6 lg:px-8">{children}</div>
         </main>
       </div>

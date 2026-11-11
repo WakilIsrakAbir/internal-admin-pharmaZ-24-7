@@ -60,16 +60,24 @@ for (const [divisionName, [bnName, districtMap]] of Object.entries(geo)) {
   }
 }
 
+// Keys follow the backend's permission prefixes (SALES:…, USER_MGMT:…, REPORTS:…). The last two
+// are extra catalog modules that onboarding doesn't offer, so the app's filter can be seen working.
 const modules = [
   ["SALES", "Sales", "Counter sales, invoices and returns", "OPERATIONS"],
   ["INVENTORY", "Inventory", "Stock, batches, expiry tracking and transfers", "OPERATIONS"],
-  ["PURCHASE", "Purchasing", "Purchase orders, GRN and supplier management", "OPERATIONS"],
-  ["POS", "Point of Sale", "Fast checkout terminal for pharmacies", "OPERATIONS"],
-  ["ACCOUNTS", "Accounts", "Ledgers, cash book and financial reports", "FINANCE"],
-  ["HR", "HR & Payroll", "Staff records, attendance and salary", "FINANCE"],
-  ["PRESCRIPTION", "Prescriptions", "Digital prescriptions from verified doctors", "CLINICAL"],
-  ["APPOINTMENT", "Appointments", "Doctor chambers and patient bookings", "CLINICAL"],
+  ["PURCHASE", "Purchase", "Purchase orders, GRN and supplier management", "OPERATIONS"],
+  ["POS", "POS", "Fast checkout terminal for pharmacies", "OPERATIONS"],
+  ["ACCOUNTS", "Accounts", "Ledgers, P&L and taxes", "FINANCE"],
+  ["APPOINTMENT", "Appointment", "Doctor chambers and patient bookings", "CLINICAL"],
+  ["PORTAL", "Portal", "Customer and MR portals", "GROWTH"],
+  ["MASTER_DATA", "Master Data", "Products, brands and categories", "CORE"],
+  ["CUSTOMER_PORTAL", "Customer Portal", "Customer self-service", "GROWTH"],
+  ["NOTIFICATIONS", "Notifications", "SMS, email and push alerts", "CORE"],
+  ["USER_MGMT", "User Management", "Users, roles and permissions", "CORE"],
+  ["SETUP", "Setup", "System configuration", "CORE"],
+  ["REPORTS", "Reports", "Sales, purchase and accounting reports", "FINANCE"],
   ["ECOMMERCE", "eCommerce", "Online orders and home delivery", "GROWTH"],
+  ["HR", "HR & Payroll", "Staff records, attendance and salary", "FINANCE"],
 ].map(([key, label, description, category], i) => ({ key, label, description, category, sortOrder: i + 1, isActive: true }));
 
 const companyNames = [

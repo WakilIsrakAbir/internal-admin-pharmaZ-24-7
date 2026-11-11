@@ -16,7 +16,7 @@
 |---|---|---|
 | 0: Setup | Done, except compiling Rust | npm and Cargo dependencies installed, Tauri initialised, plugins wired, icons generated |
 | 1: Foundation | Done | Shell, theming, HTTP layer, single-flight refresh, session, secure-store commands |
-| 2: Companies and Modules | Done | List, bulk status, onboarding stepper, profile edit, modules tab, catalog |
+| 2: Companies and Modules | Done | List, bulk status, single-page onboarding, profile edit, modules tab, catalog |
 | 3: Master Data | Done | Manufacturers, lab tests, dosage forms, units (configuration-driven), BD Geography browser |
 | 4: Admin and Operations | Done | Platform admins, doctor verification, notifications |
 | 5: Polish and release | Done, except the release build | Overview, command menu (Ctrl+K), shortcuts, preferences, error boundary, offline banner, README |
@@ -43,6 +43,7 @@
    - New **Operations → POS Events** screen on `GET /platform/pos/offline-events` and `/{id}`, with filters, BD-time display and a payload JSON viewer.
    - **Module Catalog** and **Doctor Verification** now show "Coming soon" with a back button; their previous content was removed and will be redefined.
    - A postbuild step works around a Next.js 16.4 static-export prefetch-file naming mismatch.
+   - **Onboarding is now one page** instead of the six-step stepper. Its fields follow the web admin's onboarding form: TIN, licence type, division/district/city and the super admin email are required; there is no confirm-password field; there is a password generator and an auto branch code. The branch location is set on an OpenStreetMap map by search, Google Maps link, click, drag or coordinates. The release CSP allows only `tile.openstreetmap.org` (images) and `nominatim.openstreetmap.org` (search) besides the app itself.
 
 **Distribution note:** PCs that keep Smart App Control **On** block **unsigned** apps. Installers for other admins should be **code-signed**, for example with Azure Trusted Signing or an OV/EV certificate.
 

@@ -72,12 +72,16 @@ show a "Platform API key needed" message with a link to Preferences.
 - `superAdmin { firstName, lastName, email, phone }`
 - `mainBranch { id, name, branchCode, phone, email, streetAddress, postalCode, divisionId, districtId, cityId, addressLine, dgdaLicenseNo, dgdaIssueDate, dgdaExpiryDate, dgdaLicense { status: VALID|EXPIRING|EXPIRED|MISSING, expiryDate, daysUntilExpiry } }`
 
-**OnboardingRequest** (the six-step wizard in the app). `*` marks a required field.
-- **Company:** `companyName*` (≤255), `registrationNo`, `taxIdentificationNo`, `currencyCode` (`^[A-Z]{3}$`). The app never sends `tenantCode`; the backend generates it from the company name (`Acme Pharma Ltd.` → `ACME-PHARMA-LTD`, with `-2`, `-3`… added on collision) and returns it in `OnboardingResponse.tenantCode`.
-- **DGDA licence:** `dgdaLicenseNo*` (≤20), `dgdaLicenseType` (`FORM_7` or `FORM_7A`), `dgdaIssueDate`, `dgdaExpiryDate*`
-- **Main branch:** `branchName*`, `branchCode*`, `branchAddress*`, `divisionId`, `districtId`, `cityId`, `postalCode`, `branchPhone`, `branchEmail`, `gpsLat*`, `gpsLng*`
-- **Super admin:** `firstName*`, `lastName*`, `userName*`, `email`, `phone*`, `password*` (8–128)
-- **Other:** `modules` ([key]) and `apiKey*` (filled from the saved platform key)
+**OnboardingRequest** (the single-page *Onboard a company* form). `*` marks a field the API requires. `†` marks a field the API leaves optional but the app requires, to match the PharmaZ247 web admin's onboarding form.
+- **Company:** `companyName*` (≤255), `taxIdentificationNo`† (≤100, letters, digits, spaces, `. - /`), `registrationNo`, `currencyCode` (`^[A-Z]{3}$`; the app offers BDT, USD, EUR, GBP, INR, AED, SAR and defaults to BDT). The app never sends `tenantCode`; the backend generates it from the company name (`Acme Pharma Ltd.` → `ACME-PHARMA-LTD`, with `-2`, `-3`… added on collision) and returns it in `OnboardingResponse.tenantCode`.
+- **DGDA licence:** `dgdaLicenseNo*` (≤20), `dgdaLicenseType`† (`FORM_7` or `FORM_7A`), `dgdaIssueDate`, `dgdaExpiryDate*` (must be after the issue date)
+- **Main branch:** `branchName*`, `branchCode*` (auto-filled from the branch name, e.g. `DHANMONDI-BRANCH`, until edited), `divisionId`†, `districtId`†, `cityId`†, `postalCode`, `branchAddress*`, `gpsLat*`, `gpsLng*` (from the map pin), `branchPhone` (BD mobile when given), `branchEmail`
+- **Super admin:** `firstName*`, `lastName*`, `userName*`, `email`†, `phone*` (BD mobile), `password*` (8–128; the form can generate a 16-character one). No confirm-password field: the password is shown and copied to hand over.
+- **Other:** `modules` ([key]) and `apiKey*` (from the platform key saved in Windows Credential Manager; the form can save it inline if it is missing)
+
+**Onboarding modules.** The form offers exactly the 13 modules of the web admin's *Module Subscriptions* step, in its order: Sales, Inventory, Purchase, POS (these four pre-ticked), Accounts, Appointment, Portal, Master Data, Customer Portal, Notifications, User Management, Setup, Reports (`src/features/companies/onboarding-modules.ts`). Other catalog modules are not offered here. Keys: the spec has no module enum, but the backend matches a role's permission prefixes (`MODULE:SUBMODULE:ACTION`) against subscribed module keys, and those prefixes give `SALES`, `INVENTORY`, `PURCHASE`, `POS`, `ACCOUNTS`, `APPOINTMENT`, `MASTER_DATA`, `USER_MGMT`, `SETUP` and `REPORTS`. Portal, Customer Portal and Notifications appear in no permission, so the app matches every module against `GET /platform/modules` by key candidates (e.g. `PORTAL`, `CUSTOMER_PORTAL`, `NOTIFICATIONS`) and then by label, and sends the catalog's own key. A module the catalog doesn't offer is shown greyed out ("Not offered by this server") and is never sent.
+
+**Map pin (the only calls outside this API).** The branch map uses OpenStreetMap: tiles from `https://tile.openstreetmap.org` and place search from `https://nominatim.openstreetmap.org` (Bangladesh only, run on Enter or Search, never while typing). The release CSP allows exactly these two hosts (`img-src` and `connect-src` in `src-tauri/tauri.conf.json`). Google Maps links and plain `lat, lng` text are parsed locally without any request.
 
 ### Master data: dosage forms and units (`PlatformLookupAdminController`, Bearer)
 
