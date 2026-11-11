@@ -15,6 +15,7 @@ the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this 
 | Base URL | `NEXT_PUBLIC_API_BASE_URL` + `/api/v1/...` | `src/lib/http/endpoints.ts` |
 | Success envelope | `{ nonce, status, message, error: null, payload: { count, data }, page: null }` | `unwrapEnvelope` in `src/lib/http/client.ts` |
 | List envelope | `page: { pageNo, limit, count, pageCount, data: [...] }` | `normalizePage` in `src/lib/http/normalize.ts` |
+| Unpaged lists | Units, dosage forms and platform admins take no `page`/`size`; the server returns every row, still inside the list envelope. The app pages, searches and filters them itself (`applyClientPaging` with `clientSide`), and does the same for any response that holds the whole list (more rows than asked for, `count` = rows returned). | `src/lib/http/query.ts` |
 | Error envelope | `error: { code, fields: [{ field, value, message }], system: { domain, message } }` | `errorFromBody` in `src/lib/http/errors.ts`; field errors appear under the matching form field |
 | Paging | Spring pageable: `page` (0-based), `size` | `toListQuery` in `src/lib/http/query.ts` |
 | IDs | UUID strings | |
@@ -62,7 +63,7 @@ show a "Platform API key needed" message with a link to Preferences.
 | `PUT /platform/companies/{id}` | `{ name* (≤255), registrationNo, taxIdentificationNo, email, phone }` | `CompanyResponse` |
 | `PATCH /platform/companies/status` | `{ ids*: [uuid], active*: boolean }` (all or nothing; 404 if any id is missing) | void |
 | `GET /platform/companies/{id}/modules` | none | granted modules, each `ACTIVE`/`INACTIVE` |
-| `PUT /platform/companies/{id}/modules` | `{ modules*: [moduleKey], apiKey? }` (replaces the set) | message |
+| `PUT /platform/companies/{id}/modules` | `{ modules*: [moduleKey], apiKey? }` (replaces the set; the company page sends the full current set ± the one switched module, keeping any other keys the company holds) | message |
 | `GET /platform/modules` | none | `[{ key, label, description, category, sortOrder, isActive }]` |
 
 `CompanyResponse` contains:

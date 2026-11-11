@@ -20,6 +20,7 @@ import { StatusFilter } from "@/components/data-table/status-filter";
 import { EmptyState } from "@/components/feedback/empty-state";
 import { ActiveBadge } from "@/components/feedback/status-badge";
 import { PageHeader } from "@/components/layout/page-header";
+import { useFitRows } from "@/hooks/use-fit-rows";
 import { useListParams } from "@/hooks/use-list-params";
 import { formatDate, formatNumber, pluralize } from "@/lib/format";
 import { useCompanies } from "../hooks";
@@ -29,7 +30,8 @@ import { DgdaBadge } from "./dgda-badge";
 
 export function CompaniesListView() {
   const router = useRouter();
-  const [params, setParams] = useListParams();
+  const [fitRows, tableRef] = useFitRows();
+  const [params, setParams, sizeMode] = useListParams(fitRows);
   const companies = useCompanies(params);
   const [selected, setSelected] = useState<Map<string, string>>(new Map());
   const [statusTarget, setStatusTarget] = useState<CompanyStatusTarget | null>(null);
@@ -56,7 +58,8 @@ export function CompaniesListView() {
           <span className="truncate font-mono text-xs text-muted-foreground">{c.tenantCode ?? "—"}</span>
         </div>
       ),
-      className: "min-w-56",
+      // Takes the remaining width; long names truncate instead of widening the table.
+      className: "w-full max-w-0",
     },
     {
       id: "superAdmin",
@@ -70,20 +73,21 @@ export function CompaniesListView() {
         ) : (
           <span className="text-muted-foreground">—</span>
         ),
+      className: "hidden md:table-cell",
     },
-    { id: "dgda", header: "DGDA licence", cell: (c) => <DgdaBadge license={c.dgda} />, className: "w-40" },
+    { id: "dgda", header: "DGDA licence", cell: (c) => <DgdaBadge license={c.dgda} />, className: "hidden w-40 lg:table-cell" },
     {
       id: "modules",
       header: "Modules",
       cell: (c) => formatNumber(c.modules.length),
-      className: "w-24 tabular-nums",
+      className: "hidden w-24 tabular-nums xl:table-cell",
     },
     { id: "status", header: "Status", cell: (c) => <ActiveBadge active={c.active} />, className: "w-28" },
     {
       id: "created",
       header: "Onboarded",
       cell: (c) => formatDate(c.createdAt),
-      className: "w-32 text-muted-foreground tabular-nums",
+      className: "hidden w-32 text-muted-foreground tabular-nums sm:table-cell",
     },
   ];
 
@@ -101,37 +105,40 @@ export function CompaniesListView() {
             </Link>
           </Button>
         }
+        toolbar={
+          <DataTableToolbar
+            actions={
+              selected.size > 0 && (
+                <>
+                  <span className="text-xs text-muted-foreground">{selected.size} selected</span>
+                  <Button variant="outline" size="sm" onClick={() => bulkStatus(true)}>
+                    <PowerIcon data-icon="inline-start" />
+                    Activate
+                  </Button>
+                  <Button variant="outline" size="sm" className="text-destructive" onClick={() => bulkStatus(false)}>
+                    <PowerOffIcon data-icon="inline-start" />
+                    Deactivate
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setSelected(new Map())}>
+                    Clear
+                  </Button>
+                </>
+              )
+            }
+          >
+            <SearchInput
+              value={params.search ?? ""}
+              onChange={(search) => setParams({ search })}
+              placeholder="Search name or tenant code…"
+            />
+            <StatusFilter value={params.status ?? "all"} onChange={(status) => setParams({ status })} />
+          </DataTableToolbar>
+        }
       />
 
       <div className="flex flex-col gap-3">
-        <DataTableToolbar
-          actions={
-            selected.size > 0 && (
-              <>
-                <span className="text-xs text-muted-foreground">{selected.size} selected</span>
-                <Button variant="outline" size="sm" onClick={() => bulkStatus(true)}>
-                  <PowerIcon data-icon="inline-start" />
-                  Activate
-                </Button>
-                <Button variant="outline" size="sm" className="text-destructive" onClick={() => bulkStatus(false)}>
-                  <PowerOffIcon data-icon="inline-start" />
-                  Deactivate
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setSelected(new Map())}>
-                  Clear
-                </Button>
-              </>
-            )
-          }
-        >
-          <SearchInput
-            value={params.search ?? ""}
-            onChange={(search) => setParams({ search })}
-            placeholder="Search name or tenant code…"
-          />
-          <StatusFilter value={params.status ?? "all"} onChange={(status) => setParams({ status })} />
-        </DataTableToolbar>
 
+        <div ref={tableRef}>
         <DataTable
           columns={columns}
           rows={rows}
@@ -162,11 +169,6 @@ export function CompaniesListView() {
                 <DropdownMenuItem asChild>
                   <Link href={`/companies/detail?id=${encodeURIComponent(c.id)}`}>
                     <SquareArrowOutUpRightIcon /> Open
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href={`/companies/detail?id=${encodeURIComponent(c.id)}&tab=modules`}>
-                    <Building2Icon /> Manage modules
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -202,12 +204,14 @@ export function CompaniesListView() {
             page && (
               <DataTablePagination
                 page={page}
+                sizeMode={sizeMode}
                 onPageChange={(p) => setParams({ page: p })}
                 onSizeChange={(size) => setParams({ size })}
               />
             )
           }
         />
+        </div>
       </div>
 
       <CompanyStatusDialog

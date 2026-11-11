@@ -74,13 +74,16 @@ export function PreferencesView() {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor="pref-page-size">Rows per page</FieldLabel>
-                <FieldDescription>Default page size for every list. You can still change it per list.</FieldDescription>
+                <FieldDescription>
+                  Auto shows as many rows as fit on the screen, so lists don&apos;t need scrolling. You can still change it per list.
+                </FieldDescription>
               </FieldContent>
-              <Select value={String(pageSize)} onValueChange={(value) => setPageSize(Number(value))}>
-                <SelectTrigger id="pref-page-size" className="w-24">
+              <Select value={String(pageSize)} onValueChange={(value) => setPageSize(value === "auto" ? "auto" : Number(value))}>
+                <SelectTrigger id="pref-page-size" className="w-36">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="auto">Auto · fit screen</SelectItem>
                   {PAGE_SIZE_OPTIONS.map((option) => (
                     <SelectItem key={option} value={String(option)}>
                       {option}

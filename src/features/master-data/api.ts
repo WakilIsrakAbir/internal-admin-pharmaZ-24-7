@@ -18,6 +18,8 @@ export const masterDataApi = {
     return applyClientPaging(normalizePage(raw, (item) => parseMasterItem(resource, item), params), params, {
       matches: (item, term) => Object.values(item.values).some((v) => typeof v === "string" && v.toLowerCase().includes(term)),
       isActive: resource.status ? (item) => item.active : undefined,
+      // Lookups (units, dosage forms) take no page/size: the server always returns the whole list.
+      clientSide: resource.listQuery.paginated === false,
     });
   },
 

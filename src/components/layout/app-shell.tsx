@@ -2,9 +2,8 @@
 
 import { useHotkey } from "@/hooks/use-hotkey";
 import { usePreferences } from "@/stores/preferences-store";
-import { CommandMenu } from "./command-menu";
 import { OfflineBanner } from "./offline-banner";
-import { Sidebar } from "./sidebar";
+import { MobileNav, Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -21,10 +20,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             hidden inputs Radix renders for checkboxes and selects) so they scroll and clip inside
             it. Without it they stretch the document, and scrollIntoView/focus shift the whole shell. */}
         <main className="relative min-h-0 flex-1 overflow-y-auto bg-canvas">
-          <div className="mx-auto w-full max-w-[1440px] px-6 py-6 lg:px-8">{children}</div>
+          {/* Padding must match PageHeader's sticky bleed (-mx/-mt). */}
+          <div className="mx-auto w-full max-w-[1440px] px-4 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</div>
         </main>
       </div>
-      <CommandMenu />
+      <MobileNav />
     </div>
   );
 }

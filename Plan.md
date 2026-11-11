@@ -19,7 +19,7 @@
 | 2: Companies and Modules | Done | List, bulk status, single-page onboarding, profile edit, modules tab, catalog |
 | 3: Master Data | Done | Manufacturers, lab tests, dosage forms, units (configuration-driven), BD Geography browser |
 | 4: Admin and Operations | Done | Platform admins, doctor verification, notifications |
-| 5: Polish and release | Done, except the release build | Overview, command menu (Ctrl+K), shortcuts, preferences, error boundary, offline banner, README |
+| 5: Polish and release | Done, except the release build | Overview, shortcuts, preferences, error boundary, offline banner, README (the Ctrl+K command menu was later removed) |
 
 **Verified:** `next build` static export (17 routes), TypeScript, ESLint, 59 Vitest tests (including a full API flow over HTTP against `scripts/mock-api.mjs`), and a scripted click-through of every screen in Edge with zero console errors, in light and dark themes.
 
@@ -43,6 +43,10 @@
    - New **Operations → POS Events** screen on `GET /platform/pos/offline-events` and `/{id}`, with filters, BD-time display and a payload JSON viewer.
    - **Module Catalog** and **Doctor Verification** now show "Coming soon" with a back button; their previous content was removed and will be redefined.
    - A postbuild step works around a Next.js 16.4 static-export prefetch-file naming mismatch.
+   - **Company page redesigned** (2026-11-11) after the web admin's company page, keeping only what it shows: profile, main branch, super admin, provisioning timeline (facts the API returns only; there is no audit-log endpoint), tenant status and switches for the 13 platform modules. Removed: the Profile/Modules tabs, the separate DGDA card (now one line in Main branch), module keys and categories, the save-bar for modules. "Paid add-ons" were left out: no endpoint for them exists.
+   - **Pinned list headers, no command menu** (2026-11-11): on list pages the title, actions and search/filter row stay pinned while a long list scrolls. The "Search or jump to…" command menu (Ctrl+K) was removed at the owner's request; `cmdk` stays for the company and manufacturer pickers.
+   - **Paging fix for unpaged lists** (2026-11-11): on the real API, units, dosage forms and admins came back whole inside the `page`/`count` envelope, so they were shown unpaged (and unsearchable). They are now paged, searched and filtered in the app; the mock returns the same shape (21 units, 15 admins) and tests cover it.
+   - **Lists fit the screen**: page size "Auto" (default) measures the space under the table; window minimum lowered to 800×600; sidebar collapses to icons below 1024px and to a drawer below 768px; pages with Back keep a pinned header.
    - **Onboarding is now one page** instead of the six-step stepper. Its fields follow the web admin's onboarding form: TIN, licence type, division/district/city and the super admin email are required; there is no confirm-password field; there is a password generator and an auto branch code. The branch location is set on an OpenStreetMap map by search, Google Maps link, click, drag or coordinates. The release CSP allows only `tile.openstreetmap.org` (images) and `nominatim.openstreetmap.org` (search) besides the app itself.
 
 **Distribution note:** PCs that keep Smart App Control **On** block **unsigned** apps. Installers for other admins should be **code-signed**, for example with Azure Trusted Signing or an OV/EV certificate.

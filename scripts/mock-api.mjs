@@ -32,6 +32,13 @@ const admins = [
   { id: uuid(), email: "admin@pharmaz247.local", password: "Admin@1234", firstName: "Platform", lastName: "Owner", isActive: true, createdAt: daysAgo(400) },
   { id: uuid(), email: "nusrat@pharmaz247.local", password: "Admin@1234", firstName: "Nusrat", lastName: "Jahan", isActive: true, createdAt: daysAgo(210) },
   { id: uuid(), email: "tanvir@pharmaz247.local", password: "Admin@1234", firstName: "Tanvir", lastName: "Hasan", isActive: false, createdAt: daysAgo(330) },
+  // More admins so the (unpaged) admin list needs local paging on small screens.
+  ...["Sabrina Akter", "Imran Hossain", "Farzana Rahman", "Mahmud Kabir", "Tahmina Sultana", "Rakib Chowdhury", "Nadia Islam", "Shafiq Ahmed", "Ruma Begum", "Arif Mahmud", "Lamia Haque", "Sohel Rana"].map(
+    (name, i) => {
+      const [firstName, lastName] = name.split(" ");
+      return { id: uuid(), email: `${firstName.toLowerCase()}@pharmaz247.local`, password: "Admin@1234", firstName, lastName, isActive: i % 5 !== 4, createdAt: daysAgo(20 + i * 13) };
+    },
+  ),
 ];
 
 const geo = {
@@ -135,9 +142,23 @@ const companyResponse = (c) => ({
 const lookups = {
   "dosage-forms": [["Tablet", "TAB"], ["Capsule", "CAP"], ["Syrup", "SYR"], ["Suspension", "SUSP"], ["Injection", "INJ"], ["Ointment", "OINT"], ["Cream", "CRM"], ["Eye Drops", "EYE_DROPS"], ["Inhaler", "INH"], ["Suppository", "SUPP"]]
     .map(([name, code], i) => ({ code, name, description: null, sortOrder: i + 1, usedInProducts: 40 - i * 3, extensions: {}, isActive: i !== 9, deleted: false })),
-  units: [["Milligram", "mg", false], ["Gram", "g", false], ["Microgram", "mcg", false], ["Millilitre", "mL", true], ["Litre", "L", true], ["International Unit", "IU", false], ["Tablet", "tab", false]]
-    .map(([name, code, isFractional], i) => ({ code, name, description: null, sortOrder: i + 1, usedInProducts: 25 - i * 2, extensions: { isFractional }, isActive: true, deleted: false })),
+  // 21 units, like the dev server, so local paging of this unpaged list is exercised.
+  units: [
+    ["Milligram", "MG", false, "1/1000 of a gram"], ["Gram", "G", false, "Base mass unit (gram)"], ["Microgram", "MCG", false, "1/1000 of a milligram"],
+    ["Millilitre", "ML", true, "1/1000 of a litre"], ["Litre", "L", true, "Base volume unit (litre)"], ["International Unit", "IU", false, "Biological-activity unit"],
+    ["Milliequivalent", "MEQ", false, "Electrolyte molar equivalent"], ["Millimole", "MMOL", false, "1/1000 of a mole"], ["Pieces", "PCS", false, "Discrete piece count"],
+    ["Pack", "PACK", false, "Pack-level count"], ["Box", "BOX", false, "Box-level count"], ["Strip", "STRIP", false, "Blister strip"],
+    ["Bottle", "BTL", false, "Bottle count"], ["Vial", "VIAL", false, "Injection vial"], ["Ampoule", "AMP", false, "Sealed glass ampoule"],
+    ["Tube", "TUBE", false, "Ointment or cream tube"], ["Sachet", "SACHET", false, "Single-dose sachet"], ["Drop", "DROP", false, "Single drop"],
+    ["Tablet", "TAB", false, "Tablet count"], ["Capsule", "CAP", false, "Capsule count"], ["Percent", "PCT", true, "Concentration in %"],
+  ].map(([name, code, isFractional, description], i) => ({ code, name, description, sortOrder: i + 1, usedInProducts: 0, extensions: { isFractional }, isActive: true, deleted: false })),
 };
+
+/**
+ * Unpaged lists (units, dosage forms, admins): the dev server still answers with its `page`
+ * envelope, holding every row (pageNo 0, limit = count, one page) and ignoring page/size.
+ */
+const wholeList = (items) => envelope(200, "OK", { page: { pageNo: 0, limit: items.length, count: items.length, pageCount: 1, data: items, summary: null } });
 
 const manufacturers = ["Nodi Pharmaceuticals", "Shonali Life Sciences", "Abaron Laboratories", "Kashful Pharma", "Orion Biologics", "Bonolota Healthcare", "Sabuj Remedies", "Akash Generics", "Megh Biotech", "Prantik Pharma"]
   .map((name, i) => ({ id: uuid(), code: `MFR-${String(i + 1).padStart(4, "0")}`, name, country: i % 4 === 3 ? "India" : "Bangladesh", licenseNumber: `DGDA${1000 + i}`, contactEmail: `info@${slug(name)}.example`, contactPhone: `0171${String(5000000 + i * 911).slice(0, 7)}`, notes: null, productsCount: 120 - i * 9, createdAt: daysAgo(300 - i * 20), updatedAt: daysAgo(i * 4), isActive: i % 5 !== 4, deleted: false }));
@@ -227,7 +248,7 @@ route("POST", "/auth/platform/refresh", "none", ({ body }) => {
 route("GET", "/auth/platform/me", "bearer", ({ admin }) => ok(publicAdmin(admin)));
 
 // PlatformAdminController
-route("GET", "/platform/admins", "bearer", () => ok([...admins].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(publicAdmin)));
+route("GET", "/platform/admins", "bearer", () => wholeList([...admins].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(publicAdmin)));
 route("POST", "/platform/admins", "either", ({ body }) => {
   const errors = [];
   if (blank(body.email) || !/^\S+@\S+\.\S+$/.test(body.email)) errors.push(["email", "Email must be valid", body.email]);
@@ -336,7 +357,7 @@ for (const kind of ["dosage-forms", "units"]) {
   const visible = (includeInactive) => items.filter((i) => !i.deleted && (includeInactive || i.isActive));
   const find = (code) => items.find((i) => !i.deleted && i.code === code);
   const view = (i) => strip(i);
-  route("GET", base, "bearer", ({ query }) => ok(visible(query.get("includeInactive") === "true").sort((a, b) => a.sortOrder - b.sortOrder).map(view)));
+  route("GET", base, "bearer", ({ query }) => wholeList(visible(query.get("includeInactive") === "true").sort((a, b) => a.sortOrder - b.sortOrder).map(view)));
   route("POST", base, "bearer", ({ body }) => {
     const errors = [];
     if (blank(body.name)) errors.push(["name", "Name is required"]);

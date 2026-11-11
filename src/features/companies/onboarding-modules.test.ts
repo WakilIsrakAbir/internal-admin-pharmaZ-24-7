@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ModuleItem } from "@/features/modules/schemas";
-import { DEFAULT_ONBOARDING_MODULES, ONBOARDING_MODULES, resolveOnboardingModules, toServerModuleKeys } from "./onboarding-modules";
+import {
+  DEFAULT_ONBOARDING_MODULES,
+  grantedKeyOf,
+  nextModuleSet,
+  ONBOARDING_MODULES,
+  resolveOnboardingModules,
+  toServerModuleKeys,
+} from "./onboarding-modules";
 
 const item = (key: string, label: string, active = true): ModuleItem => ({ key, label, category: "X", sortOrder: 0, active });
 
@@ -53,5 +60,22 @@ describe("onboarding modules", () => {
       "CUST_PORTAL",
       "USER_MANAGEMENT",
     ]);
+  });
+});
+
+describe("company module switches", () => {
+  const catalog = [item("SALES", "Sales"), item("USER_MANAGEMENT", "User Management"), item("ECOMMERCE", "eCommerce")];
+  const modules = Object.fromEntries(resolveOnboardingModules(catalog).map((m) => [m.id, m]));
+
+  it("finds a subscription under the server key or any candidate key", () => {
+    expect(grantedKeyOf(modules.USER_MGMT, ["USER_MANAGEMENT"])).toBe("USER_MANAGEMENT");
+    expect(grantedKeyOf(modules.USER_MGMT, ["USER_MGMT"])).toBe("USER_MGMT");
+    expect(grantedKeyOf(modules.SALES, ["POS"])).toBeNull();
+  });
+
+  it("switches one module and keeps everything else the company holds", () => {
+    expect(nextModuleSet(["SALES", "ECOMMERCE"], modules.USER_MGMT, true)).toEqual(["SALES", "ECOMMERCE", "USER_MANAGEMENT"]);
+    expect(nextModuleSet(["SALES", "USER_MGMT", "ECOMMERCE"], modules.USER_MGMT, false)).toEqual(["SALES", "ECOMMERCE"]);
+    expect(nextModuleSet(["SALES"], modules.SALES, true)).toEqual(["SALES"]);
   });
 });

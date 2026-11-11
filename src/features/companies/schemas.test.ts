@@ -44,7 +44,7 @@ describe("parseCompany (CompanyResponse)", () => {
       tenantCode: "shapla",
       active: false,
       modules: ["SALES", "INVENTORY"],
-      createdBy: "Platform Owner",
+      createdBy: { name: "Platform Owner", email: "o@x.com" },
       superAdmin: { name: "Rafiq Islam", phone: "01711111111" },
       mainBranch: { address: "House 1", divisionId: "d1", cityId: "d3" },
       dgda: { number: "DL-1", status: "EXPIRING", daysUntilExpiry: 12 },

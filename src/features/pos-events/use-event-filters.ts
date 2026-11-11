@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { usePreferences } from "@/stores/preferences-store";
+import { useKeepFirstRow } from "@/hooks/use-list-params";
+import { readSizeMode, usePreferences, type PageSizeMode } from "@/stores/preferences-store";
 import { EVENT_STATUSES, EVENT_TYPES, type EventStatus, type EventType } from "./schemas";
 
 export interface EventFilters {
@@ -45,11 +46,11 @@ function readList<T extends string>(value: string | null, allowed: readonly T[])
  * POS event filters + paging in the URL (so Back/Forward and sharing a view work). Must be
  * used inside <Suspense> (static export requirement for useSearchParams).
  */
-export function useEventFilters() {
+export function useEventFilters(fitRows?: number) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const defaultSize = usePreferences((state) => state.pageSize);
+  const preference = usePreferences((state) => state.pageSize);
 
   const get = (key: string) => searchParams.get(key)?.trim() || undefined;
   const filters: EventFilters = {
@@ -65,7 +66,9 @@ export function useEventFilters() {
     eventType: readList(searchParams.get("type"), EVENT_TYPES),
   };
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
-  const size = Math.min(100, Number(searchParams.get("size")) || defaultSize);
+  // "auto" (default): as many rows as fit on screen (useFitRows); otherwise the size picked.
+  const sizeMode = readSizeMode(searchParams.get("size"), preference);
+  const size = sizeMode === "auto" ? (fitRows ?? 10) : sizeMode;
 
   function write(mutate: (next: URLSearchParams) => void) {
     const next = new URLSearchParams(searchParams.toString());
@@ -101,12 +104,15 @@ export function useEventFilters() {
     write((next) => (nextPage <= 1 ? next.delete("page") : next.set("page", String(nextPage))));
   }
 
-  function setSize(nextSize: number) {
+  function setSize(nextSize: PageSizeMode) {
     write((next) => {
-      next.set("size", String(nextSize));
+      if (nextSize === preference) next.delete("size");
+      else next.set("size", String(nextSize));
       next.delete("page");
     });
   }
+
+  useKeepFirstRow(page, size, sizeMode === "auto", setPage);
 
   function clearAll() {
     write((next) => {
@@ -124,5 +130,5 @@ export function useEventFilters() {
     filters.dateTo,
   ].filter(Boolean).length + filters.status.length + filters.eventType.length;
 
-  return { filters, page, size, setFilters, setPage, setSize, clearAll, activeCount };
+  return { filters, page, size, sizeMode, setFilters, setPage, setSize, clearAll, activeCount };
 }

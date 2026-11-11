@@ -59,6 +59,24 @@ export function resolveOnboardingModules(catalog: ModuleItem[] | undefined): Res
   });
 }
 
+const keysOf = (module: ResolvedOnboardingModule) => [...new Set([module.serverKey, ...module.keys].filter((k): k is string => Boolean(k)))];
+
+/** The key under which the company holds this module, or null when it isn't subscribed. */
+export function grantedKeyOf(module: ResolvedOnboardingModule, granted: readonly string[]): string | null {
+  const held = new Set(granted.map((key) => key.toUpperCase()));
+  return keysOf(module).find((key) => held.has(key.toUpperCase())) ?? null;
+}
+
+/**
+ * The full subscription set to PUT after switching one module on or off. Keys outside the 13
+ * (anything else the company holds) are kept as they are, so a switch never drops them.
+ */
+export function nextModuleSet(granted: readonly string[], module: ResolvedOnboardingModule, on: boolean): string[] {
+  const own = new Set(keysOf(module).map((key) => key.toUpperCase()));
+  const rest = granted.filter((key) => !own.has(key.toUpperCase()));
+  return on ? [...rest, module.serverKey ?? module.id] : rest;
+}
+
 /** Form ids -> the keys to send in OnboardingRequest.modules (modules the server lacks are dropped). */
 export function toServerModuleKeys(selected: string[], catalog: ModuleItem[] | undefined): string[] {
   const resolved = resolveOnboardingModules(catalog);

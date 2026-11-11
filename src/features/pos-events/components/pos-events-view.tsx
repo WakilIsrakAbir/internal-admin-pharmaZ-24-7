@@ -7,6 +7,7 @@ import { DataTable, type DataTableColumn } from "@/components/data-table/data-ta
 import { DataTablePagination } from "@/components/data-table/data-table-pagination";
 import { EmptyState } from "@/components/feedback/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { useFitRows } from "@/hooks/use-fit-rows";
 import { formatBdDateTime, formatNumber } from "@/lib/format";
 import { usePosEvents } from "../hooks";
 import type { PosEvent } from "../schemas";
@@ -18,7 +19,8 @@ import { EventFiltersCard } from "./event-filters";
 const muted = (value?: string) => value || <span className="text-muted-foreground">—</span>;
 
 export function PosEventsView() {
-  const { filters, page, size, setFilters, setPage, setSize, clearAll, activeCount } = useEventFilters();
+  const [fitRows, tableRef] = useFitRows();
+  const { filters, page, size, sizeMode, setFilters, setPage, setSize, clearAll, activeCount } = useEventFilters(fitRows);
   const events = usePosEvents(filters, page, size);
   const [selected, setSelected] = useState<PosEvent | null>(null);
   const [resetKey, setResetKey] = useState(0);
@@ -54,7 +56,7 @@ export function PosEventsView() {
     {
       id: "branch",
       header: "Branch / device",
-      className: "max-w-48",
+      className: "hidden max-w-48 md:table-cell",
       cell: (e) => (
         <div className="flex min-w-0 flex-col">
           <span className="truncate">{muted(e.branchName)}</span>
@@ -62,11 +64,16 @@ export function PosEventsView() {
         </div>
       ),
     },
-    { id: "cashier", header: "Cashier", className: "max-w-40", cell: (e) => <span className="line-clamp-2">{muted(e.userName)}</span> },
+    {
+      id: "cashier",
+      header: "Cashier",
+      className: "hidden max-w-40 xl:table-cell",
+      cell: (e) => <span className="line-clamp-2">{muted(e.userName)}</span>,
+    },
     {
       id: "failure",
       header: "Failure reason",
-      className: "max-w-52",
+      className: "hidden max-w-52 lg:table-cell",
       cell: (e) =>
         e.failureReason ? (
           <span className="line-clamp-2 text-xs text-destructive" title={e.failureReason}>
@@ -79,7 +86,7 @@ export function PosEventsView() {
     {
       id: "payload",
       header: "Payload",
-      className: "w-64",
+      className: "hidden w-64 sm:table-cell",
       cell: (e) => (
         <div className="flex flex-col items-start gap-1">
           <span className="line-clamp-2 text-xs whitespace-normal text-muted-foreground">{e.payloadSummary ?? "No summary"}</span>
@@ -104,31 +111,31 @@ export function PosEventsView() {
       <PageHeader
         title="POS Events"
         description="Offline events POS terminals uploaded (register open/close, sales, refunds) and how their sync went."
+        meta={data?.total != null && <span className="tabular-nums">{`${formatNumber(data.total)} ${data.total === 1 ? "event" : "events"}`}</span>}
         actions={
           <Button variant="outline" onClick={() => void events.refetch()} disabled={events.isFetching}>
             <RotateCcwIcon data-icon="inline-start" className={events.isFetching ? "animate-spin" : undefined} />
             Refresh
           </Button>
         }
+        toolbar={
+          <EventFiltersCard
+            key={resetKey}
+            filters={filters}
+            options={data?.filterOptions ?? null}
+            activeCount={activeCount}
+            onChange={setFilters}
+            onClear={() => {
+              clearAll();
+              setResetKey((k) => k + 1);
+            }}
+          />
+        }
       />
 
       <div className="flex flex-col gap-4">
-        <EventFiltersCard
-          key={resetKey}
-          filters={filters}
-          options={data?.filterOptions ?? null}
-          activeCount={activeCount}
-          onChange={setFilters}
-          onClear={() => {
-            clearAll();
-            setResetKey((k) => k + 1);
-          }}
-        />
-
         <div className="flex flex-col gap-2">
-          <h2 className="text-base font-semibold tabular-nums">
-            {data?.total != null ? `${formatNumber(data.total)} ${data.total === 1 ? "event" : "events"}` : "Events"}
-          </h2>
+          <div ref={tableRef}>
           <DataTable
             columns={columns}
             rows={data?.items}
@@ -159,8 +166,9 @@ export function PosEventsView() {
                 }
               />
             }
-            footer={data && <DataTablePagination page={data} onPageChange={setPage} onSizeChange={setSize} />}
+            footer={data && <DataTablePagination page={data} sizeMode={sizeMode} onPageChange={setPage} onSizeChange={setSize} />}
           />
+          </div>
         </div>
       </div>
 

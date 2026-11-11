@@ -18,21 +18,11 @@ import { PlatformKeyInline } from "@/features/platform-key/components/platform-k
 import { usePlatformKeyStatus } from "@/features/platform-key/platform-key";
 import { cn } from "@/lib/utils";
 import { ONBOARDING_MODULES, resolveOnboardingModules } from "../onboarding-modules";
-import { branchCodeFrom, type OnboardingSectionId, type OnboardingValues } from "../schemas";
+import { branchCodeFrom, CURRENCIES, type OnboardingSectionId, type OnboardingValues } from "../schemas";
 import { LocationPicker } from "./location-picker";
 import { PasswordField } from "./password-field";
 
 type Form = UseFormReturn<OnboardingValues>;
-
-export const CURRENCIES = [
-  { value: "BDT", label: "BDT · Bangladeshi Taka" },
-  { value: "USD", label: "USD · US Dollar" },
-  { value: "EUR", label: "EUR · Euro" },
-  { value: "GBP", label: "GBP · British Pound" },
-  { value: "INR", label: "INR · Indian Rupee" },
-  { value: "AED", label: "AED · UAE Dirham" },
-  { value: "SAR", label: "SAR · Saudi Riyal" },
-];
 
 export const LICENCE_TYPES = [
   { value: "FORM_7", label: "Form 7" },
@@ -67,7 +57,11 @@ export function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <Card id={`onboard-${id}`} className="scroll-mt-6 [--card-spacing:--spacing(5)]" aria-labelledby={`onboard-${id}-title`}>
+    <Card
+      id={`onboard-${id}`}
+      className="scroll-mt-[calc(var(--page-header-height,0px)+1rem)] [--card-spacing:--spacing(5)]"
+      aria-labelledby={`onboard-${id}-title`}
+    >
       <CardHeader className="border-b">
         <div className="flex items-start gap-3">
           <span className="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">

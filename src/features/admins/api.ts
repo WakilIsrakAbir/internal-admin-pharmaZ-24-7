@@ -13,6 +13,7 @@ export const adminsApi = {
     return applyClientPaging(normalizePage(raw, parseAdmin, params), params, {
       matches: (a, term) => includesTerm(term, a.name, a.email),
       isActive: (a) => a.active,
+      clientSide: true,
     });
   },
 

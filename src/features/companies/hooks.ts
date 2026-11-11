@@ -5,7 +5,7 @@ import { notify } from "@/lib/notify";
 import { queryKeys } from "@/lib/query/keys";
 import type { ListParams } from "@/types/api";
 import { companiesApi } from "./api";
-import type { Company, CompanyUpdateValues, OnboardingValues } from "./schemas";
+import type { Company, CompanyModules, CompanyUpdateValues, OnboardingValues } from "./schemas";
 
 export function useCompanies(params: ListParams, options: { enabled?: boolean } = {}) {
   return useQuery({
@@ -71,15 +71,34 @@ export function useSetCompanyStatus() {
   });
 }
 
-export function useUpdateCompanyModules(id: string) {
+/**
+ * Switches one module on or off: PUT /companies/{id}/modules with the full new set. The switch
+ * moves at once (optimistic) and snaps back if the server refuses.
+ */
+export function useSwitchCompanyModule(id: string) {
   const queryClient = useQueryClient();
+  const key = queryKeys.companies.modules(id);
   return useMutation({
-    mutationFn: (modules: string[]) => companiesApi.updateModules(id, modules),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.companies.modules(id) });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.companies.detail(id) });
-      notify.success("Modules saved");
+    mutationFn: ({ modules }: { modules: string[]; label: string; on: boolean }) => companiesApi.updateModules(id, modules),
+    onMutate: async ({ modules }) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<CompanyModules>(key);
+      if (previous) {
+        queryClient.setQueryData<CompanyModules>(key, {
+          granted: modules,
+          inactive: previous.inactive.filter((k) => modules.includes(k)),
+        });
+      }
+      return { previous };
     },
-    onError: (error) => notify.error(error, "Couldn't save modules"),
+    onError: (error, { label }, context) => {
+      if (context?.previous) queryClient.setQueryData(key, context.previous);
+      notify.error(error, `Couldn't change ${label}`);
+    },
+    onSuccess: (_void, { label, on }) => notify.success(on ? `${label} turned on` : `${label} turned off`),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: key });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.companies.detail(id) });
+    },
   });
 }

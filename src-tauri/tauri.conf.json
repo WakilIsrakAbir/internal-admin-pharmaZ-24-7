@@ -17,8 +17,8 @@
         "title": "PharmaZ247 Admin",
         "width": 1440,
         "height": 900,
-        "minWidth": 1200,
-        "minHeight": 760,
+        "minWidth": 800,
+        "minHeight": 600,
         "center": true,
         "resizable": true
       }

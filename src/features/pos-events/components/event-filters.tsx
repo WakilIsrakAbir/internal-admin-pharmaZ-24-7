@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FilterXIcon } from "lucide-react";
+import { ChevronDownIcon, FilterXIcon, SlidersHorizontalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -132,10 +132,38 @@ export function EventFiltersCard({
   const hasCompany = Boolean(filters.companyId);
   const eventIdInvalid = Boolean(filters.eventId) && !isUuid(filters.eventId);
   const toggle = <T extends string>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+  // Folded by default so the event table fits the screen; opens by itself when a filter is set.
+  const [open, setOpen] = useState(activeCount > 0);
 
   return (
     <Card className="gap-0 py-0">
-      <CardContent className="flex flex-col gap-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-controls="pos-event-filters"
+          className="flex items-center gap-2 rounded-md text-sm font-medium"
+        >
+          <SlidersHorizontalIcon className="size-4 text-muted-foreground" />
+          Filters
+          {activeCount > 0 && (
+            <span className="rounded-full bg-primary px-1.5 py-px text-[11px] font-semibold text-primary-foreground tabular-nums">
+              {activeCount}
+            </span>
+          )}
+          <ChevronDownIcon className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+        </button>
+        {activeCount > 0 && (
+          <Button variant="ghost" size="sm" onClick={onClear}>
+            <FilterXIcon data-icon="inline-start" />
+            Clear filters
+          </Button>
+        )}
+      </div>
+      {/* Lives in the pinned page header: capped height so the table stays visible on short screens. */}
+      {open && (
+      <CardContent id="pos-event-filters" className="flex max-h-[45vh] flex-col gap-4 overflow-y-auto border-t p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
           <FilterField label="Company" htmlFor="ev-company">
             <CompanySelect
@@ -218,14 +246,9 @@ export function EventFiltersCard({
             <Chips label="Status" values={EVENT_STATUSES} selected={filters.status} onToggle={(v) => onChange({ status: toggle(filters.status, v) })} />
             <Chips label="Type" values={EVENT_TYPES} selected={filters.eventType} onToggle={(v) => onChange({ eventType: toggle(filters.eventType, v) })} />
           </div>
-          {activeCount > 0 && (
-            <Button variant="ghost" size="sm" onClick={onClear}>
-              <FilterXIcon data-icon="inline-start" />
-              Clear filters ({activeCount})
-            </Button>
-          )}
         </div>
       </CardContent>
+      )}
     </Card>
   );
 }

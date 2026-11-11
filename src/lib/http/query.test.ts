@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Page } from "@/types/api";
+import { normalizePage } from "./normalize";
 import { applyClientPaging, toListQuery } from "./query";
 
 interface Row {
@@ -54,7 +55,22 @@ describe("applyClientPaging", () => {
   });
 
   it("leaves server-paginated results untouched", () => {
-    const serverPage = { ...unpaged, serverPaginated: true };
+    const serverPage: Page<Row> = { items: rows.slice(10, 20), page: 2, size: 10, total: 30, totalPages: 3, serverPaginated: true };
     expect(applyClientPaging(serverPage, { page: 2, size: 10 }, options)).toBe(serverPage);
+  });
+
+  it("pages locally when a paged-looking envelope holds the whole list (real API: units, dosage forms)", () => {
+    // page: { pageNo: 0, limit: 21, count: 21, pageCount: 1, data: [21 rows] } for an endpoint without paging
+    const raw = { pageNo: 0, limit: 21, count: 21, pageCount: 1, data: rows.slice(0, 21) };
+    const page = applyClientPaging(normalizePage(raw, (r) => r as unknown as Row, { page: 3, size: 8 }), { page: 3, size: 8 }, options);
+    expect(page.items.map((r) => r.name)).toEqual(rows.slice(16, 21).map((r) => r.name));
+    expect(page).toMatchObject({ page: 3, size: 8, total: 21, totalPages: 3, serverPaginated: false });
+  });
+
+  it("always pages locally for endpoints without paging parameters (clientSide)", () => {
+    const fewRows: Page<Row> = { items: rows.slice(0, 6), page: 1, size: 6, total: 6, totalPages: 1, serverPaginated: true };
+    const page = applyClientPaging(fewRows, { page: 1, size: 25, search: "company 1" }, { ...options, clientSide: true });
+    expect(page.items.map((r) => r.name)).toEqual(["Company 1"]);
+    expect(page.total).toBe(1);
   });
 });

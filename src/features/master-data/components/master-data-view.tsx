@@ -20,6 +20,7 @@ import { StatusFilter } from "@/components/data-table/status-filter";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { EmptyState } from "@/components/feedback/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { useFitRows } from "@/hooks/use-fit-rows";
 import { useListParams } from "@/hooks/use-list-params";
 import { StatusBadge } from "@/components/feedback/status-badge";
 import { humanizeKey } from "@/features/modules/schemas";
@@ -32,10 +33,14 @@ import type { MasterItem } from "../types";
 import { MasterItemSheet } from "./master-item-sheet";
 import { MasterQuickFind } from "./master-quick-find";
 
+/** Width from which each extra column (after the name) is shown; later columns appear later. */
+const COLUMN_BREAKPOINTS = ["hidden sm:table-cell", "hidden md:table-cell", "hidden lg:table-cell", "hidden xl:table-cell"];
+
 /** One screen for every master-data resource, driven by its MasterResource config. */
 export function MasterDataView({ resourceKey }: { resourceKey: MasterResourceKey }) {
   const resource = masterResources[resourceKey];
-  const [params, setParams] = useListParams();
+  const [fitRows, tableRef] = useFitRows();
+  const [params, setParams, sizeMode] = useListParams(fitRows);
   const list = useMasterList(resource, params);
   const { setStatus, remove } = useMasterMutations(resource);
   const [editing, setEditing] = useState<{ item: MasterItem | null } | null>(null);
@@ -50,10 +55,15 @@ export function MasterDataView({ resourceKey }: { resourceKey: MasterResourceKey
     {
       id: nameField,
       header: resource.fields[0].label,
-      cell: (item) => <span className="font-medium text-foreground">{displayName(resource, item)}</span>,
-      className: "min-w-48",
+      cell: (item) => (
+        <span className="block truncate font-medium text-foreground" title={displayName(resource, item)}>
+          {displayName(resource, item)}
+        </span>
+      ),
+      // Takes the remaining width; long names truncate instead of widening the table.
+      className: "w-full max-w-0",
     },
-    ...resource.columns.map<DataTableColumn<MasterItem>>((column) => ({
+    ...resource.columns.map<DataTableColumn<MasterItem>>((column, index) => ({
       id: column.field,
       header: column.header,
       cell: (item) => {
@@ -70,7 +80,8 @@ export function MasterDataView({ resourceKey }: { resourceKey: MasterResourceKey
         }
         return <span className={cn("line-clamp-1", column.mono && "font-mono text-xs")}>{String(value)}</span>;
       },
-      className: cn("text-muted-foreground", column.className),
+      // Narrow screens drop the later columns first, so the table never needs sideways scrolling.
+      className: cn("text-muted-foreground", COLUMN_BREAKPOINTS[Math.min(index, COLUMN_BREAKPOINTS.length - 1)], column.className),
     })),
     ...(resource.status
       ? [
@@ -102,7 +113,7 @@ export function MasterDataView({ resourceKey }: { resourceKey: MasterResourceKey
           {
             id: "updated",
             header: "Updated",
-            className: "w-32 text-muted-foreground tabular-nums",
+            className: "hidden w-32 text-muted-foreground tabular-nums lg:table-cell",
             cell: (item: MasterItem) => formatDate(item.updatedAt),
           },
         ]
@@ -121,33 +132,36 @@ export function MasterDataView({ resourceKey }: { resourceKey: MasterResourceKey
             Add {resource.singular}
           </Button>
         }
+        toolbar={
+          <DataTableToolbar
+            actions={
+              resource.typeahead && (
+                <MasterQuickFind
+                  resource={resource}
+                  onPick={(hit) =>
+                    setEditing({
+                      item: { id: hit.id, values: { [nameField]: hit.name }, active: true, raw: {} },
+                    })
+                  }
+                />
+              )
+            }
+          >
+            <SearchInput
+              value={params.search ?? ""}
+              onChange={(search) => setParams({ search })}
+              placeholder={resource.searchPlaceholder}
+            />
+            {resource.status && (
+              <StatusFilter value={params.status ?? "all"} onChange={(status) => setParams({ status })} />
+            )}
+          </DataTableToolbar>
+        }
       />
 
       <div className="flex flex-col gap-3">
-        <DataTableToolbar
-          actions={
-            resource.typeahead && (
-              <MasterQuickFind
-                resource={resource}
-                onPick={(hit) =>
-                  setEditing({
-                    item: { id: hit.id, values: { [nameField]: hit.name }, active: true, raw: {} },
-                  })
-                }
-              />
-            )
-          }
-        >
-          <SearchInput
-            value={params.search ?? ""}
-            onChange={(search) => setParams({ search })}
-            placeholder={resource.searchPlaceholder}
-          />
-          {resource.status && (
-            <StatusFilter value={params.status ?? "all"} onChange={(status) => setParams({ status })} />
-          )}
-        </DataTableToolbar>
 
+        <div ref={tableRef}>
         <DataTable
           columns={columns}
           rows={page?.items}
@@ -202,12 +216,14 @@ export function MasterDataView({ resourceKey }: { resourceKey: MasterResourceKey
             page && (
               <DataTablePagination
                 page={page}
+                sizeMode={sizeMode}
                 onPageChange={(p) => setParams({ page: p })}
                 onSizeChange={(size) => setParams({ size })}
               />
             )
           }
         />
+        </div>
       </div>
 
       <MasterItemSheet

@@ -30,15 +30,25 @@ export function toListQuery(params: ListParams, options: ListQueryOptions = {}) 
 }
 
 /**
- * When the API returns a plain array (no server pagination), apply search, status and
- * paging locally so every list behaves the same in the UI.
+ * True when a response that looks paged actually holds the whole list: more rows than were asked
+ * for, and no more in total than it returned. The real API wraps unpaged lists (units, dosage
+ * forms, admins) in its `page`/`count` envelope too, so the envelope alone proves nothing.
+ */
+export function holdsWholeList<T>(page: Page<T>, size: number) {
+  return page.items.length > size && (page.total === null || page.total <= page.items.length);
+}
+
+/**
+ * When the API doesn't page the list (it returns everything), apply search, status and paging
+ * locally so every list behaves the same in the UI. `clientSide` marks endpoints the spec gives
+ * no paging parameters; otherwise a whole-list response is detected (holdsWholeList).
  */
 export function applyClientPaging<T>(
   page: Page<T>,
   params: ListParams,
-  options: { matches: (item: T, term: string) => boolean; isActive?: (item: T) => boolean },
+  options: { matches: (item: T, term: string) => boolean; isActive?: (item: T) => boolean; clientSide?: boolean },
 ): Page<T> {
-  if (page.serverPaginated) return page;
+  if (page.serverPaginated && !options.clientSide && !holdsWholeList(page, params.size)) return page;
   const term = params.search?.trim().toLowerCase() ?? "";
   let items = page.items;
   if (term) items = items.filter((item) => options.matches(item, term));

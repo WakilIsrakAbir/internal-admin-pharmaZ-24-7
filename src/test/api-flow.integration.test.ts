@@ -211,6 +211,29 @@ describe("API flow against the mock server", () => {
     expect(lozenge.id).toBe("LOZENGE");
   });
 
+  it("pages the unpaged lists (units, dosage forms, admins) locally, even inside the page envelope", async () => {
+    const { master, resources, admins } = await load();
+    const units = resources.unitsResource;
+    const first = await master.masterDataApi.list(units, { page: 1, size: 8, status: "all" });
+    expect(first).toMatchObject({ page: 1, size: 8, total: 21, totalPages: 3 });
+    expect(first.items.map((u) => u.id)).toEqual(["MG", "G", "MCG", "ML", "L", "IU", "MEQ", "MMOL"]);
+    const last = await master.masterDataApi.list(units, { page: 3, size: 8, status: "all" });
+    expect(last.items.map((u) => u.id)).toEqual(["SACHET", "DROP", "TAB", "CAP", "PCT"]);
+    const searched = await master.masterDataApi.list(units, { page: 1, size: 8, search: "milli", status: "all" });
+    // Search covers name, code and description ("Microgram" is "1/1000 of a milligram").
+    expect(searched.items.map((u) => u.id)).toEqual(["MG", "MCG", "ML", "MEQ", "MMOL"]);
+
+    const forms = await master.masterDataApi.list(resources.dosageFormsResource, { page: 2, size: 4, status: "all" });
+    expect(forms.items).toHaveLength(4);
+    expect(forms.totalPages).toBeGreaterThanOrEqual(3);
+
+    const adminPage = await admins.adminsApi.list({ page: 1, size: 5, status: "all" });
+    expect(adminPage.items).toHaveLength(5);
+    expect(adminPage.total).toBeGreaterThanOrEqual(15);
+    const inactiveAdmins = await admins.adminsApi.list({ page: 1, size: 50, status: "inactive" });
+    expect(inactiveAdmins.items.every((a) => !a.active)).toBe(true);
+  });
+
   it("filters manufacturers by name, quick-finds via /search, edits, toggles and deletes", async () => {
     const { master, resources } = await load();
     const manufacturers = resources.manufacturersResource;

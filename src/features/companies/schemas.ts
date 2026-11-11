@@ -43,7 +43,8 @@ export interface Company {
   /** Subscribed module keys. */
   modules: string[];
   inactiveModules: string[];
-  createdBy?: string;
+  /** The platform admin who onboarded the company. */
+  createdBy?: { name: string; email?: string };
   superAdmin?: { name: string; email?: string; phone?: string };
   mainBranch?: MainBranch;
   dgda?: DgdaLicense;
@@ -76,7 +77,7 @@ export function parseCompany(item: Json): Company {
     createdAt: readString(item, ["createdAt"]),
     modules: stringList(item.modules),
     inactiveModules: stringList(item.inactiveModules),
-    createdBy: creator ? fullName(creator) || undefined : undefined,
+    createdBy: creator && fullName(creator) ? { name: fullName(creator), email: readString(creator, ["email"]) } : undefined,
     superAdmin: admin
       ? { name: fullName(admin), email: readString(admin, ["email"]), phone: readString(admin, ["phone"]) }
       : undefined,
@@ -163,6 +164,19 @@ const coordinate = (label: string, limit: number) =>
     .min(1, `${label} is required.`)
     .refine((v) => Number.isFinite(Number(v)) && Math.abs(Number(v)) <= limit, `Enter a ${label.toLowerCase()} between -${limit} and ${limit}.`);
 const REGISTRATION = /^[a-zA-Z0-9\s.\-/]*$/;
+
+export const CURRENCIES = [
+  { value: "BDT", label: "BDT · Bangladeshi Taka" },
+  { value: "USD", label: "USD · US Dollar" },
+  { value: "EUR", label: "EUR · Euro" },
+  { value: "GBP", label: "GBP · British Pound" },
+  { value: "INR", label: "INR · Indian Rupee" },
+  { value: "AED", label: "AED · UAE Dirham" },
+  { value: "SAR", label: "SAR · Saudi Riyal" },
+];
+
+/** "BDT" -> "BDT · Bangladeshi Taka" (unknown codes are shown as they are). */
+export const currencyLabel = (code?: string) => (code ? (CURRENCIES.find((c) => c.value === code)?.label ?? code) : undefined);
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const choose = (label: string) => z.string().min(1, `Select the ${label}.`);

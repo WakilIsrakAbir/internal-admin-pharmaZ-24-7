@@ -2,42 +2,45 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Building2Icon, PowerIcon, PowerOffIcon } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import {
+  BoxesIcon,
+  Building2Icon,
+  HistoryIcon,
+  PencilIcon,
+  PowerIcon,
+  PowerOffIcon,
+  ShieldCheckIcon,
+  StoreIcon,
+  ToggleRightIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/feedback/empty-state";
 import { ErrorState } from "@/components/feedback/error-state";
 import { ActiveBadge } from "@/components/feedback/status-badge";
 import { PageHeader } from "@/components/layout/page-header";
-import { formatDate } from "@/lib/format";
+import { formatBdDateTimeLong, formatDate, initials } from "@/lib/format";
 import { useCompany } from "../hooks";
-import { CompanyModulesTab } from "./company-modules-tab";
-import { DgdaBadge } from "./dgda-badge";
-import { CompanyProfileTab } from "./company-profile-tab";
+import {
+  CompanyProfileFacts,
+  DetailCard,
+  MainBranchFacts,
+  ProvisioningTimeline,
+  SuperAdminBlock,
+  TenantStatusControl,
+} from "./company-detail-cards";
+import { CompanyEditSheet } from "./company-edit-sheet";
+import { CompanyModuleSwitches, useModuleSummary } from "./company-module-switches";
 import { CompanyStatusDialog, type CompanyStatusTarget } from "./company-status-dialog";
+import type { Company } from "../schemas";
 
-type Tab = "profile" | "modules";
+const BACK = { href: "/companies", label: "Companies" };
 
 export function CompanyDetailView() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-  const id = searchParams.get("id");
-  const tab: Tab = searchParams.get("tab") === "modules" ? "modules" : "profile";
+  const id = useSearchParams().get("id");
   const company = useCompany(id);
-  const [statusTarget, setStatusTarget] = useState<CompanyStatusTarget | null>(null);
-
-  function setTab(next: string) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (next === "profile") params.delete("tab");
-    else params.set("tab", next);
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
-  }
-
-  const back = { href: "/companies", label: "Companies" };
 
   if (!id) {
     return (
@@ -56,22 +59,23 @@ export function CompanyDetailView() {
 
   if (company.isLoading) {
     return (
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-7 w-72" />
-          <Skeleton className="h-4 w-48" />
+      <>
+        <PageHeader back={BACK} title={<Skeleton className="h-7 w-64" />} meta={<Skeleton className="h-4 w-80" />} />
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="flex flex-col gap-6">
+            <Skeleton className="h-48 rounded-xl" />
+            <Skeleton className="h-40 rounded-xl" />
+          </div>
+          <Skeleton className="h-96 rounded-xl" />
         </div>
-        <Skeleton className="h-9 w-56" />
-        <Skeleton className="h-72 rounded-xl" />
-      </div>
+      </>
     );
   }
 
   if (company.isError || !company.data) {
     return (
       <>
-        <PageHeader back={back} title="Company" />
+        <PageHeader back={BACK} title="Company" />
         <Card>
           <ErrorState error={company.error} onRetry={() => void company.refetch()} />
         </Card>
@@ -79,57 +83,103 @@ export function CompanyDetailView() {
     );
   }
 
-  const c = company.data;
+  return <CompanyDetail company={company.data} />;
+}
+
+function CompanyDetail({ company: c }: { company: Company }) {
+  const [statusTarget, setStatusTarget] = useState<CompanyStatusTarget | null>(null);
+  const [editing, setEditing] = useState(false);
+  const moduleSummary = useModuleSummary(c);
+  const askStatus = (active: boolean) => setStatusTarget({ ids: [c.id], names: [c.name], active });
 
   return (
     <>
       <PageHeader
-        back={back}
-        title={c.name}
+        back={BACK}
+        leading={
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary text-lg font-semibold text-primary-foreground">
+            {initials(c.name)}
+          </span>
+        }
+        title={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {c.name}
+            <ActiveBadge active={c.active} />
+          </span>
+        }
         meta={
           <>
-            <ActiveBadge active={c.active} />
             {c.tenantCode && <span className="font-mono">{c.tenantCode}</span>}
-            {c.dgda?.status && (
-              <span className="inline-flex items-center gap-1.5">
-                DGDA <DgdaBadge license={c.dgda} />
-              </span>
+            {c.createdAt && (
+              <>
+                <span aria-hidden>·</span>
+                <span>Onboarded {formatDate(c.createdAt)}</span>
+              </>
             )}
-            {c.createdAt && <span>Onboarded {formatDate(c.createdAt)}</span>}
+            {c.createdBy && (
+              <>
+                <span aria-hidden>·</span>
+                <span>by {c.createdBy.name}</span>
+              </>
+            )}
           </>
         }
         actions={
-          c.active ? (
-            <Button
-              variant="outline"
-              className="text-destructive"
-              onClick={() => setStatusTarget({ ids: [c.id], names: [c.name], active: false })}
-            >
-              <PowerOffIcon data-icon="inline-start" />
-              Deactivate
+          <>
+            <Button variant="outline" onClick={() => setEditing(true)}>
+              <PencilIcon data-icon="inline-start" />
+              Edit
             </Button>
-          ) : (
-            <Button onClick={() => setStatusTarget({ ids: [c.id], names: [c.name], active: true })}>
-              <PowerIcon data-icon="inline-start" />
-              Activate
-            </Button>
-          )
+            {c.active ? (
+              <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => askStatus(false)}>
+                <PowerOffIcon data-icon="inline-start" />
+                Deactivate
+              </Button>
+            ) : (
+              <Button onClick={() => askStatus(true)}>
+                <PowerIcon data-icon="inline-start" />
+                Activate
+              </Button>
+            )}
+          </>
         }
       />
 
-      <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        <TabsList>
-          <TabsTrigger value="profile">Profile</TabsTrigger>
-          <TabsTrigger value="modules">Modules</TabsTrigger>
-        </TabsList>
-        <TabsContent value="profile">
-          <CompanyProfileTab company={c} />
-        </TabsContent>
-        <TabsContent value="modules">
-          <CompanyModulesTab company={c} />
-        </TabsContent>
-      </Tabs>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <DetailCard icon={Building2Icon} title="Company profile" description="Legal identity and onboarding record.">
+            <CompanyProfileFacts company={c} />
+          </DetailCard>
+          <DetailCard icon={StoreIcon} title="Main branch" description="Primary location.">
+            <MainBranchFacts company={c} />
+          </DetailCard>
+          <DetailCard icon={ShieldCheckIcon} title="Super admin account" description="The company's first user, with the Super Admin role.">
+            <SuperAdminBlock company={c} />
+          </DetailCard>
+          <DetailCard
+            icon={HistoryIcon}
+            title="Provisioning"
+            description={c.createdAt ? `Created together in one transaction · ${formatBdDateTimeLong(c.createdAt)}` : "Created together in one transaction."}
+          >
+            <ProvisioningTimeline company={c} />
+          </DetailCard>
+        </div>
 
+        <div className="flex min-w-0 flex-col gap-6">
+          <DetailCard icon={ToggleRightIcon} title="Tenant status" description="Whether the company's users can sign in.">
+            <TenantStatusControl company={c} onChange={askStatus} />
+          </DetailCard>
+          <DetailCard
+            icon={BoxesIcon}
+            title="Module subscriptions"
+            description={moduleSummary ? `${moduleSummary} · changes apply immediately` : "Changes apply immediately."}
+          >
+            <CompanyModuleSwitches company={c} />
+          </DetailCard>
+        </div>
+      </div>
+
+      <CompanyEditSheet company={c} open={editing} onOpenChange={setEditing} />
       <CompanyStatusDialog target={statusTarget} onOpenChange={(open) => !open && setStatusTarget(null)} />
     </>
   );

@@ -204,7 +204,7 @@ export function OnboardCompanyView() {
           </div>
         </form>
 
-        <aside className="flex flex-col gap-4 lg:sticky lg:top-6" aria-label="Onboarding checklist">
+        <aside className="flex flex-col gap-4 lg:sticky lg:top-[calc(var(--page-header-height,0px)+1rem)]" aria-label="Onboarding checklist">
           <Card size="sm">
             <CardHeader>
               <CardTitle>Checklist</CardTitle>
