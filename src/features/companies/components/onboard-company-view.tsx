@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,7 +10,6 @@ import {
   Building2Icon,
   CheckIcon,
   InfoIcon,
-  KeyRoundIcon,
   ShieldCheckIcon,
   StoreIcon,
   UserRoundCogIcon,
@@ -22,8 +21,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { applyServerErrors } from "@/components/forms/server-errors";
 import { PageHeader } from "@/components/layout/page-header";
 import { useModuleCatalog } from "@/features/modules/hooks";
-import { usePlatformKeyStatus } from "@/features/platform-key/platform-key";
-import { ApiError, PLATFORM_API_KEY_MISSING, PLATFORM_API_KEY_REJECTED } from "@/lib/http/client";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import { useCreateCompany } from "../hooks";
@@ -44,7 +41,7 @@ const SECTION_META: Record<OnboardingSectionId, { icon: LucideIcon; description:
   company: { icon: Building2Icon, description: "Legal identity, currency and the main branch's DGDA licence." },
   admin: { icon: UserRoundCogIcon, description: "The company's first user. Gets the SUPER_ADMIN role with every permission." },
   branch: { icon: StoreIcon, description: "Where the company starts trading: address, map pin and contact." },
-  modules: { icon: BoxesIcon, description: "Activate the modules this company has paid for, and the key that authorises onboarding." },
+  modules: { icon: BoxesIcon, description: "Activate the modules this company has paid for." },
 };
 
 // Per-field rules straight from the schema, so the checklist can never drift from validation.
@@ -52,15 +49,10 @@ const shape = onboardingSchema.shape;
 const fieldOk = (field: FieldName, value: unknown) => shape[field].safeParse(value).success;
 const isRequired = (field: FieldName) => !fieldOk(field, Array.isArray(emptyOnboarding[field]) ? [] : "");
 
-function sectionProgress(fields: readonly FieldName[], values: OnboardingValues, extra?: { done: boolean }): SectionProgress {
+function sectionProgress(fields: readonly FieldName[], values: OnboardingValues): SectionProgress {
   const required = fields.filter(isRequired);
-  let done = required.filter((field) => fieldOk(field, values[field])).length;
-  let total = required.length;
-  if (extra) {
-    total += 1;
-    if (extra.done) done += 1;
-  }
-  return { done, required: total, complete: done === total && fields.every((field) => fieldOk(field, values[field])) };
+  const done = required.filter((field) => fieldOk(field, values[field])).length;
+  return { done, required: required.length, complete: done === required.length && fields.every((field) => fieldOk(field, values[field])) };
 }
 
 function scrollToSection(id: OnboardingSectionId) {
@@ -79,10 +71,7 @@ export function OnboardCompanyView() {
   const router = useRouter();
   const create = useCreateCompany();
   const catalog = useModuleCatalog();
-  const keyStatus = usePlatformKeyStatus();
   const formRef = useRef<HTMLFormElement>(null);
-  const keyInputRef = useRef<HTMLInputElement>(null);
-  const [keyInvalid, setKeyInvalid] = useState(false);
 
   const form = useForm<OnboardingValues>({
     resolver: zodResolver(onboardingSchema),
@@ -92,12 +81,8 @@ export function OnboardCompanyView() {
   });
   const values = useWatch({ control: form.control }) as OnboardingValues;
 
-  const keyReady = keyStatus === "set";
   const progress = Object.fromEntries(
-    ONBOARDING_SECTIONS.map((section) => [
-      section.id,
-      sectionProgress(section.fields, values, section.id === "modules" ? { done: keyReady } : undefined),
-    ]),
+    ONBOARDING_SECTIONS.map((section) => [section.id, sectionProgress(section.fields, values)]),
   ) as Record<OnboardingSectionId, SectionProgress>;
   const totals = Object.values(progress).reduce((sum, p) => ({ done: sum.done + p.done, required: sum.required + p.required }), { done: 0, required: 0 });
   const percent = totals.required ? Math.round((totals.done / totals.required) * 100) : 0;
@@ -112,28 +97,14 @@ export function OnboardCompanyView() {
     }, 60);
   }
 
-  function revealKey() {
-    setKeyInvalid(true);
-    scrollToSection("modules");
-    window.setTimeout(() => keyInputRef.current?.focus({ preventScroll: true }), 300);
-  }
-
   async function submit(formValues: OnboardingValues) {
-    if (!keyReady) {
-      revealKey();
-      notify.error(new Error("Paste the platform API key in section 4 and save it, then create the company."), "Platform API key needed");
-      return;
-    }
     // Form ids -> the server's own module keys; modules its catalog doesn't offer are dropped.
     const payload = { ...formValues, modules: toServerModuleKeys(formValues.modules, catalog.data) };
     try {
       const company = await create.mutateAsync(payload);
       router.push(company.id ? `/companies/detail?id=${encodeURIComponent(company.id)}` : "/companies");
     } catch (error) {
-      if (error instanceof ApiError && (error.code === PLATFORM_API_KEY_MISSING || error.code === PLATFORM_API_KEY_REJECTED)) {
-        revealKey();
-        notify.error(error, "Platform API key problem");
-      } else if (applyServerErrors(form.setError, error, onboardingFields)) {
+      if (applyServerErrors(form.setError, error, onboardingFields)) {
         revealFirstError();
         notify.error(error, "Please fix the highlighted fields");
       } else {
@@ -144,14 +115,13 @@ export function OnboardCompanyView() {
 
   function invalid() {
     revealFirstError();
-    if (!keyReady) setKeyInvalid(true);
   }
 
   const sectionBody: Record<OnboardingSectionId, React.ReactNode> = {
     company: <CompanyFields form={form} />,
     admin: <AdminFields form={form} />,
     branch: <BranchFields form={form} />,
-    modules: <ModuleFields form={form} keyInputRef={keyInputRef} keyInvalid={keyInvalid && !keyReady} />,
+    modules: <ModuleFields form={form} />,
   };
 
   return (
@@ -243,16 +213,6 @@ export function OnboardCompanyView() {
                   );
                 })}
               </ol>
-              {!keyReady && keyStatus !== "unknown" && (
-                <button
-                  type="button"
-                  onClick={revealKey}
-                  className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-left text-xs text-foreground"
-                >
-                  <KeyRoundIcon className="size-4 shrink-0 text-warning" />
-                  Platform API key isn&apos;t saved on this PC yet.
-                </button>
-              )}
             </CardContent>
           </Card>
 

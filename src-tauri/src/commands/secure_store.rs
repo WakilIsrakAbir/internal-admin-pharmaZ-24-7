@@ -4,7 +4,7 @@
 use crate::error::{AppError, AppResult};
 
 const SERVICE: &str = "com.pharmaz247.admin";
-const ALLOWED_KEYS: &[&str] = &["refresh_token", "platform_api_key"];
+const ALLOWED_KEYS: &[&str] = &["refresh_token"];
 
 fn entry(key: &str) -> AppResult<keyring::Entry> {
     if !ALLOWED_KEYS.contains(&key) {

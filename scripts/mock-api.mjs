@@ -3,14 +3,12 @@
 // Mirrors the real API's contract (from https://api-dev.pharmaz247.com/api-docs):
 //   envelope  { nonce, status, message, error, payload: { count, data }, page: { pageNo, limit, count, pageCount, data } }
 //   errors    error: { code, fields: [{ field, value, message }], system: { domain, message } }
-//   auth      Bearer <platform JWT> for most endpoints; `Authorization: ApiKey <PLATFORM_API_KEY>`
-//             for companies / modules; onboarding needs Bearer + `apiKey` in the body.
+//   auth      Bearer <platform JWT> on every authenticated endpoint (login & refresh are unauthenticated).
 //
 //   npm run mock:api                     -> http://localhost:4010
 //   MOCK_PORT=5000 MOCK_DELAY=0 npm run mock:api
 //
 // Sign in:        admin@pharmaz247.local / Admin@1234
-// Platform key:   mock-platform-key   (Preferences → Platform API key)
 
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -18,7 +16,6 @@ import { randomUUID } from "node:crypto";
 const PORT = Number(process.env.MOCK_PORT ?? 4010);
 const DELAY = Number(process.env.MOCK_DELAY ?? 250);
 const ACCESS_TTL_S = Number(process.env.MOCK_ACCESS_TTL ?? 15 * 60);
-const PLATFORM_API_KEY = process.env.MOCK_PLATFORM_API_KEY ?? "mock-platform-key";
 
 const uuid = () => randomUUID();
 const now = () => new Date().toISOString();
@@ -221,7 +218,7 @@ function patch(target, body, allowed) {
 }
 
 // ---------------------------------------------------------------------------
-// Routes: auth is "bearer" | "apiKey" | "either" | "none"
+// Routes: auth is "bearer" | "none"
 // ---------------------------------------------------------------------------
 const routes = [];
 const route = (method, pattern, auth, handler) =>
@@ -249,7 +246,7 @@ route("GET", "/auth/platform/me", "bearer", ({ admin }) => ok(publicAdmin(admin)
 
 // PlatformAdminController
 route("GET", "/platform/admins", "bearer", () => wholeList([...admins].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(publicAdmin)));
-route("POST", "/platform/admins", "either", ({ body }) => {
+route("POST", "/platform/admins", "bearer", ({ body }) => {
   const errors = [];
   if (blank(body.email) || !/^\S+@\S+\.\S+$/.test(body.email)) errors.push(["email", "Email must be valid", body.email]);
   if (blank(body.password) || String(body.password).length < 8) errors.push(["password", "Password must be 8–128 characters"]);
@@ -270,9 +267,9 @@ route("PATCH", "/platform/admins/:id/deactivate", "bearer", ({ params }) => {
   return ok(null, "Admin deactivated");
 });
 
-// PlatformCompanyController + PlatformModuleController (ApiKey)
-route("GET", "/platform/modules", "apiKey", () => ok(modules.filter((m) => m.isActive)));
-route("GET", "/platform/companies", "apiKey", ({ query }) => {
+// PlatformCompanyController + PlatformModuleController (Bearer JWT)
+route("GET", "/platform/modules", "bearer", () => ok(modules.filter((m) => m.isActive)));
+route("GET", "/platform/companies", "bearer", ({ query }) => {
   const term = (query.get("q") ?? "").toLowerCase().trim();
   const active = boolParam(query, "active");
   const list = companies
@@ -281,7 +278,6 @@ route("GET", "/platform/companies", "apiKey", ({ query }) => {
   return paged(list.map(companyResponse), query);
 });
 route("POST", "/platform/companies", "bearer", ({ body }) => {
-  if (body.apiKey !== PLATFORM_API_KEY) return fail(401, "PLATFORM_API_KEY_INVALID", "Invalid or missing platform API key", "SECURITY");
   const required = ["companyName", "dgdaLicenseNo", "userName", "firstName", "lastName", "phone", "password", "branchName", "branchCode", "branchAddress", "gpsLat", "gpsLng", "dgdaExpiryDate"];
   const errors = required.filter((f) => blank(body[f])).map((f) => [f, "must not be blank"]);
   if (!blank(body.password) && String(body.password).length < 8) errors.push(["password", "Password must be 8–128 characters"]);
@@ -314,7 +310,7 @@ route("POST", "/platform/companies", "bearer", ({ body }) => {
     email: body.email ?? null, phone: body.phone, ...issueTokens(admins[0].id), modules: company.modules, superAdmin: company.superAdmin, createdAt: company.createdAt,
   }, "Company onboarded");
 });
-route("PATCH", "/platform/companies/status", "apiKey", ({ body }) => {
+route("PATCH", "/platform/companies/status", "bearer", ({ body }) => {
   if (!Array.isArray(body.ids) || body.ids.length === 0 || typeof body.active !== "boolean") {
     return invalid([["ids", "must not be empty"], ["active", "must not be null"]]);
   }
@@ -323,23 +319,23 @@ route("PATCH", "/platform/companies/status", "apiKey", ({ body }) => {
   for (const c of found) c.isActive = body.active;
   return ok(null, `${found.length} company status updated`);
 });
-route("GET", "/platform/companies/:id", "apiKey", ({ params }) => {
+route("GET", "/platform/companies/:id", "bearer", ({ params }) => {
   const c = companies.find((x) => x.id === params.id);
   return c ? ok(companyResponse(c)) : fail(404, "COMPANY_NOT_FOUND", "Company not found");
 });
-route("PUT", "/platform/companies/:id", "apiKey", ({ params, body }) => {
+route("PUT", "/platform/companies/:id", "bearer", ({ params, body }) => {
   const c = companies.find((x) => x.id === params.id);
   if (!c) return fail(404, "COMPANY_NOT_FOUND", "Company not found");
   if (blank(body.name)) return invalid([["name", "Company name is required"]]);
   patch(c, body, ["name", "registrationNo", "taxIdentificationNo", "email", "phone"]);
   return ok(companyResponse(c), "Company updated");
 });
-route("GET", "/platform/companies/:id/modules", "apiKey", ({ params }) => {
+route("GET", "/platform/companies/:id/modules", "bearer", ({ params }) => {
   const c = companies.find((x) => x.id === params.id);
   if (!c) return fail(404, "COMPANY_NOT_FOUND", "Company not found");
   return ok(c.modules.map((key) => ({ key, label: modules.find((m) => m.key === key)?.label ?? key, status: c.inactiveModules.includes(key) ? "INACTIVE" : "ACTIVE" })));
 });
-route("PUT", "/platform/companies/:id/modules", "apiKey", ({ params, body }) => {
+route("PUT", "/platform/companies/:id/modules", "bearer", ({ params, body }) => {
   const c = companies.find((x) => x.id === params.id);
   if (!c) return fail(404, "COMPANY_NOT_FOUND", "Company not found");
   if (!Array.isArray(body.modules)) return invalid([["modules", "must not be null"]]);
@@ -518,8 +514,8 @@ for (const action of ["verify", "unverify"]) {
   });
 }
 
-// PlatformNotificationController (ApiKey or platform JWT)
-route("POST", "/platform/notifications", "either", ({ body }) => {
+// PlatformNotificationController (platform JWT)
+route("POST", "/platform/notifications", "bearer", ({ body }) => {
   const errors = [];
   if (blank(body.type)) errors.push(["type", "Type is required"]);
   if (blank(body.title)) errors.push(["title", "Title is required"]);
@@ -671,14 +667,11 @@ function send(res, status, body) {
   res.end(body === null ? undefined : JSON.stringify(body));
 }
 
-function authenticate(mode, header) {
+function authenticate(header) {
   const [scheme, ...rest] = (header ?? "").split(" ");
   const credential = rest.join(" ").trim();
-  const viaKey = /^ApiKey$/i.test(scheme) && credential === PLATFORM_API_KEY;
   const session = /^Bearer$/i.test(scheme) ? accessTokens.get(credential) : undefined;
   const admin = session && session.exp * 1000 > Date.now() ? admins.find((a) => a.id === session.adminId && a.isActive) : undefined;
-  if (mode === "apiKey") return viaKey ? { ok: true } : { ok: false, result: { status: 401, body: { error: "Invalid or missing platform credentials" } } };
-  if (mode === "either" && viaKey) return { ok: true };
   if (admin) return { ok: true, admin };
   return { ok: false, result: fail(401, credential ? "AUTH_TOKEN_INVALID" : "AUTH_UNAUTHORIZED", credential ? "Invalid or expired token" : "Unauthorized", "SECURITY") };
 }
@@ -701,7 +694,7 @@ createServer(async (req, res) => {
   const match = matching.find((r) => r.method === req.method);
   if (matching.length && !match) result = fail(405, "METHOD_NOT_ALLOWED", "Method not allowed");
   if (match) {
-    const auth = match.auth === "none" ? { ok: true } : authenticate(match.auth, req.headers.authorization);
+    const auth = match.auth === "none" ? { ok: true } : authenticate(req.headers.authorization);
     if (!auth.ok) result = auth.result;
     else {
       try {
@@ -717,6 +710,5 @@ createServer(async (req, res) => {
 }).listen(PORT, () => {
   console.log(`PharmaZ247 mock API on http://localhost:${PORT}/api/v1  (delay ${DELAY}ms, access token ${ACCESS_TTL_S}s)`);
   console.log("Sign in with admin@pharmaz247.local / Admin@1234");
-  console.log(`Platform API key: ${PLATFORM_API_KEY}`);
   console.log(`Doctor ids: ${sampleDoctors.join(", ")}`);
 });

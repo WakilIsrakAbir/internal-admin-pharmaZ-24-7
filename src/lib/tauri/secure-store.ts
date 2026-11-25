@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./runtime";
 
 /** Keys allowed by the Rust `secure_store` commands (see src-tauri/src/commands/secure_store.rs). */
-export type SecureKey = "refresh_token" | "platform_api_key";
+export type SecureKey = "refresh_token";
 
 // Browser-only development fallback: memory, never web storage.
 const memory = new Map<SecureKey, string>();

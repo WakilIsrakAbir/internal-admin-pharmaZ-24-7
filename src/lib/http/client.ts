@@ -8,10 +8,9 @@ type QueryValue = string | number | boolean | null | undefined;
 /**
  * How a request authenticates (from the PharmaZ247 OpenAPI spec):
  * - "bearer": `Authorization: Bearer <platform JWT>`, refreshed on 401 (default)
- * - "apiKey": `Authorization: ApiKey <PLATFORM_API_KEY>`: companies & modules endpoints
  * - "none":   no Authorization header (login, refresh)
  */
-export type AuthMode = "bearer" | "apiKey" | "none";
+export type AuthMode = "bearer" | "none";
 
 export interface RequestOptions {
   query?: Record<string, QueryValue | QueryValue[]>;
@@ -36,20 +35,10 @@ let authHooks: AuthHooks = {
   onUnauthorized: () => {},
 };
 
-let apiKeyGetter: () => Promise<string | null> = async () => null;
-
 /** Wired once by the auth feature (avoids an import cycle between http and auth). */
 export function configureHttpAuth(hooks: AuthHooks) {
   authHooks = hooks;
 }
-
-/** Wired once by the platform-key feature: returns the stored PLATFORM_API_KEY. */
-export function configureHttpApiKey(getter: () => Promise<string | null>) {
-  apiKeyGetter = getter;
-}
-
-export const PLATFORM_API_KEY_MISSING = "PLATFORM_API_KEY_MISSING";
-export const PLATFORM_API_KEY_REJECTED = "PLATFORM_API_KEY_REJECTED";
 
 let refreshInFlight: Promise<boolean> | null = null;
 
@@ -124,19 +113,8 @@ function isAbortError(error: unknown) {
 
 async function authorizationHeader(mode: AuthMode): Promise<string | null> {
   if (mode === "none") return null;
-  if (mode === "bearer") {
-    const token = authHooks.getAccessToken();
-    return token ? `Bearer ${token}` : null;
-  }
-  const key = await apiKeyGetter();
-  if (!key) {
-    throw new ApiError({
-      status: 401,
-      code: PLATFORM_API_KEY_MISSING,
-      message: "This section needs the platform API key. Add it in Preferences → Platform API key.",
-    });
-  }
-  return `ApiKey ${key}`;
+  const token = authHooks.getAccessToken();
+  return token ? `Bearer ${token}` : null;
 }
 
 async function send(method: Method, path: string, options: RequestOptions, isRetry: boolean): Promise<unknown> {
@@ -167,17 +145,7 @@ async function send(method: Method, path: string, options: RequestOptions, isRet
 
   const body = await readBody(response);
   if (!response.ok) {
-    const error = errorFromBody(response.status, body);
-    if (response.status === 401 && mode === "apiKey") {
-      throw new ApiError({
-        status: 401,
-        code: PLATFORM_API_KEY_REJECTED,
-        message: "The server rejected the platform API key. Check it in Preferences → Platform API key.",
-        body,
-        cause: error,
-      });
-    }
-    throw error;
+    throw errorFromBody(response.status, body);
   }
   return unwrapEnvelope(response.status, body);
 }

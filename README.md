@@ -18,7 +18,7 @@ The build plan is in [Plan.md](Plan.md). The request and response fields the app
 |---|---|
 | Screens: login, overview, companies (list, onboarding, profile, modules), manufacturers, lab tests, dosage forms, units, BD geography, **POS events**, notifications, platform admins, preferences | Built. Checked in a browser against the mock API, with no console errors. |
 | Module Catalog, Doctor Verification | Show **"Coming soon"** with a back button (marked "Soon" in the sidebar), until their content is defined. |
-| Company onboarding | One page with four sections (company and DGDA licence, super admin, main branch with an OpenStreetMap pin, modules and API key), a live checklist and a sticky Create bar. Fields follow the web admin's onboarding form. |
+| Company onboarding | One page with four sections (company and DGDA licence, super admin, main branch with an OpenStreetMap pin, modules), a live checklist and a sticky Create bar. Fields follow the web admin's onboarding form. |
 | Company page | One page, no tabs: company profile, main branch (with a one-line DGDA licence status), super admin, provisioning timeline, tenant status switch and switches for the 13 platform modules (on applies at once; off asks first). Edit opens a side panel with the five fields the API can change. |
 | Lists and screen sizes | Lists show as many rows as fit on the screen ("Auto", the default; 10/25/50/100 can still be picked), so they don't scroll. Columns drop on narrow screens; the sidebar turns into icons below 1024px and a menu drawer below 768px. Page headers with a Back link or a list's search and filters stay pinned while the page scrolls. Checked at 1920×1080, 1366×768, 820×1180 and 390×844. |
 | API layer, session and token refresh | 103 automated tests pass, including a full flow over HTTP against the mock API. |
@@ -59,12 +59,11 @@ npm run tauri:dev         # desktop window against the real dev API
 # or: npm run dev         # same UI in a browser at http://localhost:3000 (the API allows this origin)
 ```
 
-1. Sign in with your platform admin account.
-2. Open **Preferences → Platform API key** and paste the server's `PLATFORM_API_KEY`. Companies, modules and onboarding need it, and it is saved in Windows Credential Manager on this PC.
+1. Sign in with your platform admin account. All authenticated endpoints use your Bearer JWT.
 
 ### Working offline with the mock API
 
-`scripts/mock-api.mjs` reproduces the real contract: envelope, errors, Bearer and ApiKey authentication.
+`scripts/mock-api.mjs` reproduces the real contract: envelope, errors, and Bearer JWT authentication.
 
 ```powershell
 "NEXT_PUBLIC_API_BASE_URL=http://localhost:4010" | Out-File -Encoding utf8 .env.development.local
@@ -73,7 +72,6 @@ npm run dev               # terminal 2
 ```
 
 - **Sign in:** **admin@pharmaz247.local / Admin@1234**
-- **Platform API key:** `mock-platform-key`
 - **Doctor UUIDs:** printed when the mock starts
 
 Delete `.env.development.local` to go back to the real API.

@@ -110,12 +110,10 @@ describe("endpoint coverage", () => {
     const { geographyApi } = await import("@/features/geography/api");
     const { posEventsApi } = await import("@/features/pos-events/api");
     const { notificationsApi } = await import("@/features/notifications/api");
-    const { savePlatformApiKey } = await import("@/features/platform-key/platform-key");
     const { useSessionStore } = await import("@/features/auth/session-store");
     // Registers the session's token provider with the HTTP client, as the app does at start-up.
     await import("@/features/auth/session");
 
-    await savePlatformApiKey("platform-key");
     useSessionStore.setState({ accessToken: "jwt" });
     const list = { page: 1, size: 10, status: "all" as const };
 
@@ -166,21 +164,11 @@ describe("endpoint coverage", () => {
     expect(sent).toContainEqual(expect.objectContaining({ method: "PUT", path: "/api/v1/platform/master-data/units/C5" }));
     expect(sent).toContainEqual(expect.objectContaining({ method: "DELETE", path: "/api/v1/platform/master-data/dosage-forms/C5" }));
 
-    // Authentication per the spec: ApiKey for companies/modules, nothing for login/refresh, Bearer otherwise.
-    const API_KEY_ENDPOINTS = new Set([
-      "GET /api/v1/platform/companies",
-      "GET /api/v1/platform/companies/{id}",
-      "PUT /api/v1/platform/companies/{id}",
-      "PATCH /api/v1/platform/companies/status",
-      "GET /api/v1/platform/companies/{id}/modules",
-      "PUT /api/v1/platform/companies/{id}/modules",
-      "GET /api/v1/platform/modules",
-      "POST /api/v1/platform/notifications",
-    ]);
+    // Authentication per the spec: nothing for login/refresh, Bearer JWT everywhere else.
     const NO_AUTH = new Set(["POST /api/v1/auth/platform/login", "POST /api/v1/auth/platform/refresh"]);
     for (const call of sent) {
       const endpoint = toTemplate(call.method, call.path)!;
-      const expected = NO_AUTH.has(endpoint) ? undefined : API_KEY_ENDPOINTS.has(endpoint) ? "ApiKey platform-key" : "Bearer jwt";
+      const expected = NO_AUTH.has(endpoint) ? undefined : "Bearer jwt";
       expect(call.authorization, endpoint).toBe(expected);
     }
   });

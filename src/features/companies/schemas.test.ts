@@ -136,8 +136,8 @@ describe("onboarding", () => {
     expect(dates.error!.issues.map((i) => i.path[0])).toEqual(["dgdaExpiryDate"]);
   });
 
-  it("builds the OnboardingRequest body with numbers, cleaned phone, apiKey and no blanks", () => {
-    const body = toOnboardingPayload({ ...valid, divisionId: "" }, "secret");
+  it("builds the OnboardingRequest body with numbers, cleaned phone and no blanks", () => {
+    const body = toOnboardingPayload({ ...valid, divisionId: "" });
     expect(body).toMatchObject({
       companyName: "Test Ltd",
       taxIdentificationNo: "123456789012",
@@ -145,12 +145,12 @@ describe("onboarding", () => {
       gpsLat: 23.75,
       gpsLng: 90.37,
       phone: "01712345678",
-      apiKey: "secret",
       modules: ["SALES"],
       dgdaLicenseType: "FORM_7",
     });
     expect(body.divisionId).toBeUndefined();
     expect(body.registrationNo).toBeUndefined();
+    expect("apiKey" in body).toBe(false);
     expect("confirmPassword" in body).toBe(false);
   });
 
@@ -162,7 +162,7 @@ describe("onboarding", () => {
   });
 
   it("never sends tenantCode, so the backend generates it", () => {
-    expect("tenantCode" in toOnboardingPayload(valid, "secret")).toBe(false);
+    expect("tenantCode" in toOnboardingPayload(valid)).toBe(false);
   });
 
   it("builds UpdateCompanyRequest with only its five fields", () => {

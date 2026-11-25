@@ -6,8 +6,6 @@ import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SessionBootstrap } from "@/features/auth/components/session-bootstrap";
-// Registers the PLATFORM_API_KEY provider with the HTTP client.
-import "@/features/platform-key/platform-key";
 import { queryClient } from "@/lib/query/client";
 
 export function AppProviders({ children }: { children: React.ReactNode }) {

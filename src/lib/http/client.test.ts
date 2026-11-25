@@ -1,13 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  buildUrl,
-  configureHttpApiKey,
-  configureHttpAuth,
-  http,
-  PLATFORM_API_KEY_MISSING,
-  PLATFORM_API_KEY_REJECTED,
-  unwrapEnvelope,
-} from "./client";
+import { buildUrl, configureHttpAuth, http, unwrapEnvelope } from "./client";
 import { ApiError } from "./errors";
 
 function json(status: number, body: unknown) {
@@ -62,7 +54,6 @@ describe("http client auth", () => {
     token = "old";
     fetchMock.mockReset();
     window.fetch = fetchMock;
-    configureHttpApiKey(async () => null);
   });
 
   afterEach(() => {
@@ -74,29 +65,6 @@ describe("http client auth", () => {
     fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
     await http.get("/api/v1/thing");
     expect(authHeader(fetchMock.mock.calls[0])).toBe("Bearer old");
-  });
-
-  it("sends `ApiKey <key>` for apiKey endpoints and never refreshes on their 401", async () => {
-    const refresh = vi.fn(async () => true);
-    configureHttpAuth({ getAccessToken: () => token, refresh, onUnauthorized: () => {} });
-    configureHttpApiKey(async () => "k-123");
-    fetchMock.mockResolvedValueOnce(json(200, { payload: { count: 0, data: [] }, page: null }));
-    await http.get("/api/v1/platform/modules", { auth: "apiKey" });
-    expect(authHeader(fetchMock.mock.calls[0])).toBe("ApiKey k-123");
-
-    fetchMock.mockResolvedValueOnce(json(401, { error: "Invalid or missing platform credentials" }));
-    await expect(http.get("/api/v1/platform/modules", { auth: "apiKey" })).rejects.toMatchObject({
-      status: 401,
-      code: PLATFORM_API_KEY_REJECTED,
-    });
-    expect(refresh).not.toHaveBeenCalled();
-  });
-
-  it("fails fast with a clear error when the platform API key is not set", async () => {
-    await expect(http.get("/api/v1/platform/companies", { auth: "apiKey" })).rejects.toMatchObject({
-      code: PLATFORM_API_KEY_MISSING,
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("refreshes once for concurrent 401s, then retries each request", async () => {

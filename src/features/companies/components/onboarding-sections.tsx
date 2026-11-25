@@ -14,8 +14,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { SelectField, TextareaField, TextField } from "@/components/forms/form-fields";
 import { GeoCascadeFields } from "@/features/geography/components/geo-cascade-fields";
 import { useModuleCatalog } from "@/features/modules/hooks";
-import { PlatformKeyInline } from "@/features/platform-key/components/platform-key-inline";
-import { usePlatformKeyStatus } from "@/features/platform-key/platform-key";
 import { cn } from "@/lib/utils";
 import { ONBOARDING_MODULES, resolveOnboardingModules } from "../onboarding-modules";
 import { branchCodeFrom, CURRENCIES, type OnboardingSectionId, type OnboardingValues } from "../schemas";
@@ -332,18 +330,16 @@ export function BranchFields({ form }: { form: Form }) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Modules & API key
+// 4. Modules
 // ---------------------------------------------------------------------------
 
 /**
- * The 13 onboarding modules (ONBOARDING_MODULES), checked against the server catalog once the
- * platform key is saved: a module the server doesn't offer is shown but can't be ticked.
+ * The 13 onboarding modules (ONBOARDING_MODULES), checked against the server catalog:
+ * a module the server doesn't offer is shown but can't be ticked.
  */
 function ModuleChecklist({ form }: { form: Form }) {
-  const keyStatus = usePlatformKeyStatus();
   const catalog = useModuleCatalog();
-  // Until the catalog has loaded (it needs the key), every module stays selectable.
-  const catalogData = keyStatus === "set" ? catalog.data : undefined;
+  const catalogData = catalog.data;
   const modules = resolveOnboardingModules(catalogData);
   const available = modules.filter((m) => m.serverKey).map((m) => m.id);
   const unavailable = modules.filter((m) => !m.serverKey);
@@ -408,13 +404,13 @@ function ModuleChecklist({ form }: { form: Form }) {
               })}
             </div>
 
-            {keyStatus === "set" && catalog.isLoading && (
+            {catalog.isLoading && (
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Spinner className="size-3.5" />
                 Checking the server&apos;s module catalog…
               </p>
             )}
-            {keyStatus === "set" && catalog.isError && (
+            {catalog.isError && (
               <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                 Couldn&apos;t load the server&apos;s module catalog, so the selected modules are sent with their standard keys.
                 <Button type="button" variant="link" size="xs" className="h-auto px-0" onClick={() => void catalog.refetch()}>
@@ -435,12 +431,6 @@ function ModuleChecklist({ form }: { form: Form }) {
   );
 }
 
-export function ModuleFields({ form, keyInputRef, keyInvalid }: { form: Form; keyInputRef: React.Ref<HTMLInputElement>; keyInvalid: boolean }) {
-  return (
-    <div className="flex flex-col gap-5">
-      <ModuleChecklist form={form} />
-      <FieldSeparator />
-      <PlatformKeyInline ref={keyInputRef} invalid={keyInvalid} />
-    </div>
-  );
+export function ModuleFields({ form }: { form: Form }) {
+  return <ModuleChecklist form={form} />;
 }

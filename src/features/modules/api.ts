@@ -5,9 +5,9 @@ import { parseModule, sortModules, type ModuleItem } from "./schemas";
 
 /** PlatformModuleController */
 export const modulesApi = {
-  /** GET /api/v1/platform/modules (Authorization: ApiKey, not a JWT) */
+  /** GET /api/v1/platform/modules */
   async catalog(signal?: AbortSignal): Promise<ModuleItem[]> {
-    const raw = await http.get(endpoints.modules.catalog, { signal, auth: "apiKey" });
+    const raw = await http.get(endpoints.modules.catalog, { signal });
     return sortModules((extractArray(raw) ?? []).filter(isRecord).map(parseModule).filter((m) => m.key));
   },
 };

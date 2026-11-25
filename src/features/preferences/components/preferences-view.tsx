@@ -14,7 +14,6 @@ import { PageHeader } from "@/components/layout/page-header";
 import { env } from "@/config/env";
 import { forgetThisDevice, signOut } from "@/features/auth/session";
 import { useSessionStore } from "@/features/auth/session-store";
-import { PlatformKeyCard } from "@/features/platform-key/components/platform-key-card";
 import { isTauri } from "@/lib/tauri/runtime";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
@@ -94,8 +93,6 @@ export function PreferencesView() {
             </Field>
           </CardContent>
         </Card>
-
-        <PlatformKeyCard />
 
         <Card>
           <CardHeader>

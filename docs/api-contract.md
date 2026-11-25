@@ -1,7 +1,7 @@
 # PharmaZ247 platform API: contract used by the desktop app
 
 Source: the OpenAPI spec published by the backend at `https://api-dev.pharmaz247.com/api-docs`
-(PharmAid360 API v1.0.0, read on 2026-11-10). The app uses 41 platform-admin endpoints: the original
+(PharmAid360 API v1.0.0, re-checked on 2026-11-25). The app uses 41 platform-admin endpoints: the original
 list plus the 2 POS offline-event endpoints, minus the 2 doctor endpoints whose screen is "Coming soon".
 `src/test/endpoint-coverage.test.ts` checks that every one is called, with nothing outside the list and
 the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this contract for offline work.
@@ -24,14 +24,10 @@ the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this 
 
 | Scheme | Header | Endpoints |
 |---|---|---|
-| Platform JWT | `Authorization: Bearer <accessToken>` from `POST /auth/platform/login`; refreshed on 401 | `/auth/platform/me`, admins, all master data, BD geography, POS offline events (SYSTEM_ADMIN) |
-| Platform API key | `Authorization: ApiKey <PLATFORM_API_KEY>` | `GET /companies`, `GET`/`PUT /companies/{id}`, `PATCH /companies/status`, `GET`/`PUT /companies/{id}/modules`, `GET /modules`, `POST /notifications` (also accepts a SYSTEM_ADMIN JWT) |
-| Both | Bearer header **and** `apiKey` in the JSON body | `POST /companies` (onboarding) |
+| None | — | `POST /auth/platform/login`, `POST /auth/platform/refresh` |
+| Platform JWT | `Authorization: Bearer <accessToken>` from `POST /auth/platform/login`; refreshed on 401 | `/auth/platform/me`, admins, companies (list, onboard, detail, update, status, modules), module catalog, all master data, BD geography, POS offline events, notifications |
 
-The `PLATFORM_API_KEY` (server setting `pharmacare.platform.api-key`) is **not** built into the app.
-An admin enters it in **Preferences → Platform API key**, and it is stored in Windows Credential Manager
-(Rust command `secure_store`, key `platform_api_key`). Without it, the Companies and Modules screens
-show a "Platform API key needed" message with a link to Preferences.
+> **Updated 2026-11-25:** The backend removed `PLATFORM_API_KEY` (`Authorization: ApiKey <key>` and `apiKey` in JSON request bodies). All authenticated `/api/v1/platform/**` endpoints now use the platform admin JWT (`Authorization: Bearer <accessToken>`).
 
 ---
 
@@ -63,7 +59,7 @@ show a "Platform API key needed" message with a link to Preferences.
 | `PUT /platform/companies/{id}` | `{ name* (≤255), registrationNo, taxIdentificationNo, email, phone }` | `CompanyResponse` |
 | `PATCH /platform/companies/status` | `{ ids*: [uuid], active*: boolean }` (all or nothing; 404 if any id is missing) | void |
 | `GET /platform/companies/{id}/modules` | none | granted modules, each `ACTIVE`/`INACTIVE` |
-| `PUT /platform/companies/{id}/modules` | `{ modules*: [moduleKey], apiKey? }` (replaces the set; the company page sends the full current set ± the one switched module, keeping any other keys the company holds) | message |
+| `PUT /platform/companies/{id}/modules` | `{ modules*: [moduleKey] }` (replaces the set; the company page sends the full current set ± the one switched module, keeping any other keys the company holds) | message |
 | `GET /platform/modules` | none | `[{ key, label, description, category, sortOrder, isActive }]` |
 
 `CompanyResponse` contains:
@@ -78,7 +74,7 @@ show a "Platform API key needed" message with a link to Preferences.
 - **DGDA licence:** `dgdaLicenseNo*` (≤20), `dgdaLicenseType`† (`FORM_7` or `FORM_7A`), `dgdaIssueDate`, `dgdaExpiryDate*` (must be after the issue date)
 - **Main branch:** `branchName*`, `branchCode*` (auto-filled from the branch name, e.g. `DHANMONDI-BRANCH`, until edited), `divisionId`†, `districtId`†, `cityId`†, `postalCode`, `branchAddress*`, `gpsLat*`, `gpsLng*` (from the map pin), `branchPhone` (BD mobile when given), `branchEmail`
 - **Super admin:** `firstName*`, `lastName*`, `userName*`, `email`†, `phone*` (BD mobile), `password*` (8–128; the form can generate a 16-character one). No confirm-password field: the password is shown and copied to hand over.
-- **Other:** `modules` ([key]) and `apiKey*` (from the platform key saved in Windows Credential Manager; the form can save it inline if it is missing)
+- **Other:** `modules` (`[key]`)
 
 **Onboarding modules.** The form offers exactly the 13 modules of the web admin's *Module Subscriptions* step, in its order: Sales, Inventory, Purchase, POS (these four pre-ticked), Accounts, Appointment, Portal, Master Data, Customer Portal, Notifications, User Management, Setup, Reports (`src/features/companies/onboarding-modules.ts`). Other catalog modules are not offered here. Keys: the spec has no module enum, but the backend matches a role's permission prefixes (`MODULE:SUBMODULE:ACTION`) against subscribed module keys, and those prefixes give `SALES`, `INVENTORY`, `PURCHASE`, `POS`, `ACCOUNTS`, `APPOINTMENT`, `MASTER_DATA`, `USER_MGMT`, `SETUP` and `REPORTS`. Portal, Customer Portal and Notifications appear in no permission, so the app matches every module against `GET /platform/modules` by key candidates (e.g. `PORTAL`, `CUSTOMER_PORTAL`, `NOTIFICATIONS`) and then by label, and sends the catalog's own key. A module the catalog doesn't offer is shown greyed out ("Not offered by this server") and is never sent.
 

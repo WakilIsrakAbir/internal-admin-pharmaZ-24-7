@@ -6,14 +6,13 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const PORT = 4400 + Math.floor(Math.random() * 400);
-const PLATFORM_KEY = "test-platform-key";
 let server: ChildProcess;
 
 beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", `http://localhost:${PORT}`);
   window.fetch = globalThis.fetch;
   server = spawn(process.execPath, ["scripts/mock-api.mjs"], {
-    env: { ...process.env, MOCK_PORT: String(PORT), MOCK_DELAY: "0", MOCK_PLATFORM_API_KEY: PLATFORM_KEY },
+    env: { ...process.env, MOCK_PORT: String(PORT), MOCK_DELAY: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   await new Promise<void>((resolve, reject) => {
@@ -36,11 +35,10 @@ afterAll(() => {
 });
 
 async function load() {
-  const [session, store, platformKey, companies, modules, master, resources, geography, admins, posEvents, notifications] =
+  const [session, store, companies, modules, master, resources, geography, admins, posEvents, notifications] =
     await Promise.all([
       import("@/features/auth/session"),
       import("@/features/auth/session-store"),
-      import("@/features/platform-key/platform-key"),
       import("@/features/companies/api"),
       import("@/features/modules/api"),
       import("@/features/master-data/api"),
@@ -50,7 +48,7 @@ async function load() {
       import("@/features/pos-events/api"),
       import("@/features/notifications/api"),
     ]);
-  return { session, store, platformKey, companies, modules, master, resources, geography, admins, posEvents, notifications };
+  return { session, store, companies, modules, master, resources, geography, admins, posEvents, notifications };
 }
 
 describe("API flow against the mock server", () => {
@@ -78,14 +76,8 @@ describe("API flow against the mock server", () => {
     expect(store.useSessionStore.getState().accessToken).not.toBe("garbage");
   });
 
-  it("asks for the platform API key before calling ApiKey endpoints, then uses it", async () => {
-    const { modules, platformKey } = await load();
-    await expect(modules.modulesApi.catalog()).rejects.toMatchObject({ code: "PLATFORM_API_KEY_MISSING" });
-
-    await platformKey.savePlatformApiKey("wrong-key");
-    await expect(modules.modulesApi.catalog()).rejects.toMatchObject({ code: "PLATFORM_API_KEY_REJECTED" });
-
-    await platformKey.savePlatformApiKey(PLATFORM_KEY);
+  it("loads the module catalog with the signed-in Bearer JWT", async () => {
+    const { modules } = await load();
     const catalog = await modules.modulesApi.catalog();
     expect(catalog.map((m) => m.key)).toContain("SALES");
     expect(catalog[0]).toMatchObject({ key: "SALES", label: "Sales", category: "OPERATIONS" });

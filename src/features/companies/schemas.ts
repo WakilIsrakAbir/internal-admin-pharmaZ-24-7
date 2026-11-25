@@ -279,7 +279,7 @@ export const ONBOARDING_SECTIONS = [
     title: "Main branch",
     fields: ["branchName", "branchCode", "divisionId", "districtId", "cityId", "postalCode", "branchAddress", "gpsLat", "gpsLng", "branchPhone", "branchEmail"],
   },
-  { id: "modules", title: "Module subscriptions & API key", fields: ["modules"] },
+  { id: "modules", title: "Module subscriptions", fields: ["modules"] },
 ] as const satisfies readonly { id: string; title: string; fields: readonly (keyof OnboardingValues)[] }[];
 
 export type OnboardingSectionId = (typeof ONBOARDING_SECTIONS)[number]["id"];
@@ -297,10 +297,10 @@ export function branchCodeFrom(name: string) {
 const optional = (value: string) => (value.trim() === "" ? undefined : value.trim());
 
 /**
- * Request body. Blank optional fields are left out; `apiKey` is the stored PLATFORM_API_KEY.
+ * Request body. Blank optional fields are left out.
  * No `tenantCode`, so the backend generates it.
  */
-export function toOnboardingPayload(v: OnboardingValues, apiKey: string): Json {
+export function toOnboardingPayload(v: OnboardingValues): Json {
   return {
     companyName: v.companyName.trim(),
     registrationNo: optional(v.registrationNo),
@@ -325,7 +325,6 @@ export function toOnboardingPayload(v: OnboardingValues, apiKey: string): Json {
     postalCode: optional(v.postalCode),
     branchPhone: optional(cleanPhone(v.branchPhone)),
     branchEmail: optional(v.branchEmail),
-    apiKey,
     dgdaExpiryDate: v.dgdaExpiryDate,
     dgdaIssueDate: optional(v.dgdaIssueDate),
     dgdaLicenseType: optional(v.dgdaLicenseType),
