@@ -161,7 +161,6 @@ Create notifications in the tenant inbox. Requires platform JWT.
 
 ---
 
-## Offline Location Coordinates & Native Desktop Auto-Updater
+## Offline Location Coordinates
 
 - **Offline location coordinates:** Pasted Google Maps links and `lat, lng` coordinates are parsed strictly offline (`parseCoordinates`) with zero external map or search API calls — [`src/components/forms/`](../src/components/forms) · [`src/lib/geo/`](../src/lib/geo)
-- **Native Rust desktop updater (`tauri-plugin-updater`):** Checks signed release metadata (`latest.json`) on startup and from **Preferences** via GitHub Releases configured in [`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json), automated on git push by [`.github/workflows/release.yml`](../.github/workflows/release.yml) — [`src/features/updater/`](../src/features/updater) · [`src/features/preferences/`](../src/features/preferences) · [`src/providers/`](../src/providers)

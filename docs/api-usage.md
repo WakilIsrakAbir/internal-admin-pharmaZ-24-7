@@ -198,9 +198,8 @@ Screen / Component ─▶ Hook (TanStack Query) ─▶ features/<area>/api.ts �
 
 ---
 
-## Part 12 — Offline Helpers, Auto-Updater & Tauri Sandbox
+## Part 12 — Offline Helpers & Tauri Sandbox
 
-- **Desktop Auto-Updater (`tauri-plugin-updater`):** Native Rust runtime (`src-tauri/src/lib.rs`, [`src/features/updater/`](../src/features/updater), [`preferences-view.tsx`](../src/features/preferences/components/preferences-view.tsx)) checks GitHub Releases `latest.json` configured in [`tauri.conf.json`](../src-tauri/tauri.conf.json) (outside PharmaZ247 backend APIs, signed & published automatically by [`.github/workflows/release.yml`](../.github/workflows/release.yml) on pushes to `main`).
 - **Google Maps URL & Coordinate Parser ([`location-picker.tsx:15`](../src/components/forms/location-picker.tsx#L15), [`coordinates.ts`](../src/lib/geo/coordinates.ts)):** Extracts `lat, lng` locally from pasted Google Maps links or coordinate text (`0` network requests). An optional plain anchor opens Google Maps externally in the user's browser only if clicked.
 - **Bundled fonts (Geist):** Downloaded at build time by `next/font` inside `out/_next/static/media`; zero runtime external font requests.
 - **Tauri CSP & Network Capabilities ([`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json#L27-L34)):** Strictly `'self'` + IPC + configured PharmaZ247 backend API host in [`capabilities/http-api.json`](../src-tauri/capabilities/http-api.json).

@@ -22,7 +22,7 @@ The build plan is in [Plan.md](Plan.md). The request and response fields the app
 | Company page | One page, no tabs: company profile, main branch (with a one-line DGDA licence status), super admin, provisioning timeline, tenant status switch, audit log link, and switches for the 13 platform modules (on applies at once; off asks first). Edit opens a side panel with the five fields the API can change. |
 | Doctors (**Tenants → Doctors** & **Operations → Doctor Verification**) | Live platform registry (`GET /platform/doctors`) with search, verification/account filters, BMDC Verification queue (`/doctor-verification`), Companies-style onboarding (`/doctors/new`, `multipart/form-data` with optional photo), profile (`/doctors/detail?id=`) with BMDC switch (`verify`/`unverify`), and independent chambers (`/doctors/chamber?id=`). |
 | Lists and screen sizes | Lists show as many rows as fit on the screen ("Auto", the default; 10/25/50/100 can still be picked), so they don't scroll. Columns drop on narrow screens; the sidebar turns into icons below 1024px and a menu drawer below 768px. Page headers with a Back link or a list's search and filters stay pinned while the page scrolls. Checked at 1920×1080, 1366×768, 820×1180 and 390×844. |
-| API layer, session, auto-updater, and token refresh | 113 automated tests pass, including updater scheduling and a full flow over HTTP against the mock API. |
+| API layer, session and token refresh | 109 automated tests pass, including a full flow over HTTP against the mock API. |
 | Endpoint compliance | All 46 Internal Admin OpenAPI endpoints are used, nothing else (`0` external map calls), each with the Bearer JWT (except login/refresh) (`src/test/endpoint-coverage.test.ts`). |
 | `next build` static export (25 static pages), TypeScript, ESLint | Passing |
 | Rust side: secure token storage, plugins, capabilities, CSP, icons | Compiles cleanly (`cargo check`, `clippy -D warnings`, `fmt`). Checked in both `tauri:dev` and the **release build**: sign-in goes through the Rust HTTP plugin, the token is saved to and restored from Windows Credential Manager, and the release CSP raised no errors. |
@@ -134,7 +134,7 @@ and a full flow against the mock.
 src/
   app/                  routes only: (auth)/login, (console)/... thin pages
   features/<module>/    api.ts · schemas.ts (DTO mapping + zod forms) · hooks.ts · components/
-    auth  admins  audit  companies  modules  master-data  geography  doctors  pos-events  notifications  overview  preferences  updater
+    auth  admins  audit  companies  modules  master-data  geography  doctors  pos-events  notifications  overview  preferences
   components/
     ui/                 shadcn primitives (generated)
     layout/             app shell, sidebar (+ mobile drawer), top bar, page header
@@ -168,15 +168,6 @@ scripts/                sync-http-scope.mjs · mock-api.mjs
   Changing a resource's fields updates its table, form, validation and request body together.
 - **Safety.** Deactivating a company requires typing its name. Notifications and doctor
   verification withdrawal ask for confirmation. A coloured environment badge is always visible.
-- **Auto-updates.** Desktop builds ship `tauri-plugin-updater` + `tauri-plugin-process` (`src/features/updater/`),
-  checking `latest.json` silently 2.5s after launch, every 30 minutes while running (plus on window wake if overdue),
-  and manually from **Preferences → About & Updates**. Pushing app
-  changes to `main` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to increment the
-  SemVer patch version automatically (starting at `0.1.1`), compile & sign the Windows installer via
-  `TAURI_SIGNING_PRIVATE_KEY`, and publish a GitHub Release with updater artifacts. *(Note: Add
-  `TAURI_SIGNING_PRIVATE_KEY` in GitHub Secrets; to keep the source repo **Private**, set `RELEASE_REPO` var and
-  `RELEASE_REPO_TOKEN` secret pointing to a public releases-only repo like `WakilIsrakAbir/internal-admin-pharmaZ-24-7-releases`
-  with an initial branch, or host `latest.json` behind an authenticated backend/CDN endpoint.)*
 
 ## Troubleshooting
 

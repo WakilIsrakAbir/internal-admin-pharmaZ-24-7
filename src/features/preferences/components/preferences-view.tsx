@@ -2,22 +2,18 @@
 
 import { useState } from "react";
 import { useTheme } from "next-themes";
-import { DownloadCloudIcon, KeyRoundIcon, LogOutIcon, MonitorIcon, MoonIcon, RefreshCwIcon, SunIcon } from "lucide-react";
+import { KeyRoundIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
 import { DescriptionList } from "@/components/data-display/description-list";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
-import { StatusBadge } from "@/components/feedback/status-badge";
 import { EnvironmentBadge } from "@/components/layout/environment-badge";
 import { PageHeader } from "@/components/layout/page-header";
 import { env } from "@/config/env";
 import { forgetThisDevice, signOut } from "@/features/auth/session";
 import { useSessionStore } from "@/features/auth/session-store";
-import { useUpdaterStore } from "@/features/updater/updater-store";
-import { formatRelative } from "@/lib/format";
 import { isTauri } from "@/lib/tauri/runtime";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
@@ -35,11 +31,6 @@ export function PreferencesView() {
   const setPageSize = usePreferences((state) => state.setPageSize);
   const remember = useSessionStore((state) => state.remember);
   const profile = useSessionStore((state) => state.profile);
-  const updateStatus = useUpdaterStore((state) => state.status);
-  const availableVersion = useUpdaterStore((state) => state.availableVersion);
-  const lastCheckedAt = useUpdaterStore((state) => state.lastCheckedAt);
-  const checkForUpdates = useUpdaterStore((state) => state.checkForUpdates);
-  const setUpdateDialogOpen = useUpdaterStore((state) => state.setDialogOpen);
   const [confirmForget, setConfirmForget] = useState(false);
 
   return (
@@ -138,59 +129,15 @@ export function PreferencesView() {
 
         <Card>
           <CardHeader>
-            <CardTitle>About & Updates</CardTitle>
-            <CardDescription>Installed app version, backend target, and automatic updates.</CardDescription>
-            {isTauri() && (
-              <CardAction className="flex items-center gap-2">
-                {availableVersion && (
-                  <Button size="sm" onClick={() => setUpdateDialogOpen(true)}>
-                    <DownloadCloudIcon data-icon="inline-start" />
-                    Install v{availableVersion}
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={updateStatus === "checking" || updateStatus === "downloading" || updateStatus === "installing"}
-                  onClick={() => void checkForUpdates({ interactive: true })}
-                >
-                  {updateStatus === "checking" ? (
-                    <Spinner data-icon="inline-start" />
-                  ) : (
-                    <RefreshCwIcon data-icon="inline-start" />
-                  )}
-                  Check for updates
-                </Button>
-              </CardAction>
-            )}
+            <CardTitle>About</CardTitle>
           </CardHeader>
           <CardContent>
             <DescriptionList
               items={[
-                {
-                  label: "Version",
-                  value: (
-                    <span className="flex flex-wrap items-center gap-2 tabular-nums">
-                      <span>v{env.appVersion}</span>
-                      {updateStatus === "up-to-date" && <StatusBadge tone="success">Up to date</StatusBadge>}
-                      {availableVersion && <StatusBadge tone="brand">v{availableVersion} available</StatusBadge>}
-                    </span>
-                  ),
-                },
+                { label: "Version", value: <span className="tabular-nums">v{env.appVersion}</span> },
                 { label: "Environment", value: <EnvironmentBadge /> },
                 { label: "API server", value: <span className="font-mono text-xs break-all">{env.apiBaseUrl}</span>, wide: true },
                 { label: "Runtime", value: isTauri() ? "Desktop app (Tauri)" : "Browser (development)" },
-                ...(isTauri()
-                  ? [
-                      {
-                        label: "Auto-update checks",
-                        value: lastCheckedAt
-                          ? `On launch & every 30 min · last checked ${formatRelative(lastCheckedAt)}`
-                          : "On launch & every 30 min",
-                        wide: true,
-                      },
-                    ]
-                  : []),
               ]}
             />
           </CardContent>
