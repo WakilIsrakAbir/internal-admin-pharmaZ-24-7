@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ActivityIcon,
   ArrowRightIcon,
+  BadgeCheckIcon,
   BoxesIcon,
   Building2Icon,
   MegaphoneIcon,
@@ -69,6 +70,7 @@ function Kpi({
 
 const quickActions = [
   { title: "Onboard a company", description: "Create a tenant and assign modules", href: "/companies/new", icon: PlusIcon },
+  { title: "Onboard a doctor", description: "Register, verify BMDC and add chambers", href: "/doctors/new", icon: BadgeCheckIcon },
   { title: "Send a notification", description: "Broadcast to all or some companies", href: "/notifications", icon: MegaphoneIcon },
   { title: "Review failed POS events", description: "Offline sales that didn't sync", href: "/pos-events?status=FAILED", icon: ActivityIcon },
 ];

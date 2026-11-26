@@ -119,8 +119,9 @@ async function authorizationHeader(mode: AuthMode): Promise<string | null> {
 
 async function send(method: Method, path: string, options: RequestOptions, isRetry: boolean): Promise<unknown> {
   const mode = options.auth ?? "bearer";
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options.body !== undefined && !isFormData) headers["Content-Type"] = "application/json";
   const authorization = await authorizationHeader(mode);
   if (authorization) headers.Authorization = authorization;
 
@@ -130,7 +131,7 @@ async function send(method: Method, path: string, options: RequestOptions, isRet
     response = await fetchImpl(buildUrl(path, options.query), {
       method,
       headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: options.body === undefined ? undefined : isFormData ? (options.body as FormData) : JSON.stringify(options.body),
       signal: options.signal,
     });
   } catch (error) {

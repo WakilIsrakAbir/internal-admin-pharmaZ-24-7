@@ -63,8 +63,13 @@ export const endpoints = {
       `${MASTER}/bd/divisions/${enc(divisionId)}/districts/${enc(districtId)}/cities`,
   },
 
-  // PlatformDoctorVerifyController: PATCH /platform/doctors/{id}/verify | /unverify.
-  // Not used for now: the Doctor Verification screen is "Coming soon".
+  // PlatformDoctorOnboardingController & PlatformDoctorVerifyController
+  doctors: {
+    collection: `${PLATFORM}/doctors`, // POST (multipart/form-data: doctor JSON + optional photo)
+    chambers: (id: string) => `${PLATFORM}/doctors/${enc(id)}/chambers`, // POST
+    verify: (id: string) => `${PLATFORM}/doctors/${enc(id)}/verify`, // PATCH
+    unverify: (id: string) => `${PLATFORM}/doctors/${enc(id)}/unverify`, // PATCH
+  },
 
   // Platform — POS Offline Events (Bearer, SYSTEM_ADMIN)
   posEvents: {

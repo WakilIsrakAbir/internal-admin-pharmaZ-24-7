@@ -8,9 +8,39 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const PORT = 4400 + Math.floor(Math.random() * 400);
 let server: ChildProcess;
 
+async function toMultipartInit(init?: RequestInit): Promise<RequestInit | undefined> {
+  if (!(init?.body instanceof FormData)) return init;
+  const boundary = `----vitest-${Math.random().toString(16).slice(2)}`;
+  const enc = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  for (const [name, value] of init.body.entries()) {
+    if (typeof value === "string") {
+      chunks.push(enc.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+    } else {
+      const type = value.type || "application/octet-stream";
+      const fileAttr = value instanceof File && value.name ? `; filename="${value.name}"` : "";
+      chunks.push(enc.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"${fileAttr}\r\nContent-Type: ${type}\r\n\r\n`));
+      chunks.push(new Uint8Array(await value.arrayBuffer()));
+      chunks.push(enc.encode("\r\n"));
+    }
+  }
+  chunks.push(enc.encode(`--${boundary}--\r\n`));
+  const body = new Uint8Array(chunks.reduce((sum, c) => sum + c.byteLength, 0));
+  let offset = 0;
+  for (const c of chunks) {
+    body.set(c, offset);
+    offset += c.byteLength;
+  }
+  const headers = { ...(init.headers as Record<string, string>), "Content-Type": `multipart/form-data; boundary=${boundary}` };
+  return { ...init, headers, body };
+}
+
 beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", `http://localhost:${PORT}`);
-  window.fetch = globalThis.fetch;
+  // jsdom aliases window === globalThis, so capture Node's fetch before wrapping window.fetch.
+  const realFetch = globalThis.fetch.bind(globalThis);
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    realFetch(input, await toMultipartInit(init))) as typeof fetch;
   server = spawn(process.execPath, ["scripts/mock-api.mjs"], {
     env: { ...process.env, MOCK_PORT: String(PORT), MOCK_DELAY: "0" },
     stdio: ["ignore", "pipe", "pipe"],
@@ -35,7 +65,7 @@ afterAll(() => {
 });
 
 async function load() {
-  const [session, store, companies, modules, master, resources, geography, admins, posEvents, notifications] =
+  const [session, store, companies, modules, master, resources, geography, admins, posEvents, notifications, doctors] =
     await Promise.all([
       import("@/features/auth/session"),
       import("@/features/auth/session-store"),
@@ -47,8 +77,9 @@ async function load() {
       import("@/features/admins/api"),
       import("@/features/pos-events/api"),
       import("@/features/notifications/api"),
+      import("@/features/doctors/api"),
     ]);
-  return { session, store, companies, modules, master, resources, geography, admins, posEvents, notifications };
+  return { session, store, companies, modules, master, resources, geography, admins, posEvents, notifications, doctors };
 }
 
 describe("API flow against the mock server", () => {
@@ -330,6 +361,48 @@ describe("API flow against the mock server", () => {
     });
     expect(result.sent).toHaveLength(2);
     expect(result.failed).toHaveLength(0);
+  });
+
+  it("onboards a doctor (unverified), rejects chamber before verify, verifies BMDC, creates chamber, then unverifies", async () => {
+    const { doctors } = await load();
+    const { emptyChamberCreate, emptyAvailabilitySession, emptyDoctorRegister } = await import("@/features/doctors/schemas");
+
+    const created = await doctors.doctorsApi.create(
+      {
+        ...emptyDoctorRegister,
+        fullName: "Dr. Farhana Kabir",
+        bmdcRegNo: "A-99101",
+        primarySpeciality: "Gynaecology",
+        additionalSpecialities: "Obstetrics",
+        attachedHospital: "Popular Medical",
+        phone: "01719998877",
+        email: "farhana@clinic.example",
+        password: "Password1",
+      },
+      new File(["photo"], "doc.png", { type: "image/png" }),
+    );
+    expect(created.doctorId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(created.status).toBe("PENDING_VERIFICATION");
+
+    const chamberInput = {
+      ...emptyChamberCreate,
+      name: "Dhanmondi Evening Chamber",
+      feeFirstVisit: "800",
+      availability: [{ ...emptyAvailabilitySession(), sessionName: "Evening", daysOfWeek: ["SATURDAY"] }],
+    };
+
+    await expect(doctors.doctorsApi.createChamber(created.doctorId, chamberInput)).rejects.toMatchObject({ status: 409 });
+
+    const verified = await doctors.doctorsApi.verify(created.doctorId);
+    expect(verified.verified).toBe(true);
+
+    const chamber = await doctors.doctorsApi.createChamber(created.doctorId, chamberInput);
+    expect(chamber).toMatchObject({ name: "Dhanmondi Evening Chamber", sessionCount: 1 });
+
+    const unverified = await doctors.doctorsApi.unverify(created.doctorId);
+    expect(unverified.verified).toBe(false);
+
+    await expect(doctors.doctorsApi.createChamber(created.doctorId, { ...chamberInput, name: "Second Chamber" })).rejects.toMatchObject({ status: 409 });
   });
 
   it("signs out locally and stops sending the token", async () => {

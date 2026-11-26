@@ -12,6 +12,7 @@ import {
   RulerIcon,
   Settings2Icon,
   ShieldUserIcon,
+  StethoscopeIcon,
   type LucideIcon,
 } from "lucide-react";
 
@@ -52,6 +53,12 @@ export const navigation: NavGroup[] = [
         href: "/companies",
         icon: Building2Icon,
         description: "Onboard and manage tenant companies",
+      },
+      {
+        title: "Doctors",
+        href: "/doctors",
+        icon: StethoscopeIcon,
+        description: "Onboard doctors, verify BMDC and create chambers",
       },
       {
         title: "Module Catalog",
@@ -108,7 +115,7 @@ export const navigation: NavGroup[] = [
       },
       {
         title: "Doctor Verification",
-        href: "/doctors",
+        href: "/doctor-verification",
         icon: BadgeCheckIcon,
         description: "Verify or unverify doctor profiles",
         badge: "Soon",

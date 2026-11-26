@@ -17,7 +17,7 @@ const PIN_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 32" width="30" height="40"><path d="M12 0C5.4 0 0 5.3 0 11.9 0 20.8 12 32 12 32s12-11.2 12-20.1C24 5.3 18.6 0 12 0z" fill="#0f766e" stroke="#ffffff" stroke-width="1.5"/><circle cx="12" cy="12" r="4.5" fill="#ffffff"/></svg>';
 
 /**
- * Branch location: OpenStreetMap via Leaflet. Click the map or drag the pin; search a place or
+ * Location picker on OpenStreetMap via Leaflet. Click the map or drag the pin; search a place or
  * paste a Google Maps link; or type coordinates in the latitude/longitude fields (`lat`/`lng`).
  * Leaflet touches `window` when it loads, so it is imported on the client only.
  */
@@ -26,11 +26,15 @@ export function LocationPicker({
   lng,
   onChange,
   invalid,
+  hint = "Click the map or drag the pin to the exact location.",
+  searchAriaLabel = "Search for location",
 }: {
   lat: string;
   lng: string;
   onChange: (lat: string, lng: string) => void;
   invalid?: boolean;
+  hint?: string;
+  searchAriaLabel?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const leafletRef = useRef<typeof Leaflet | null>(null);
@@ -44,7 +48,13 @@ export function LocationPicker({
 
   const latNum = Number(lat);
   const lngNum = Number(lng);
-  const hasPin = lat.trim() !== "" && lng.trim() !== "" && Math.abs(latNum) <= 90 && Math.abs(lngNum) <= 180 && Number.isFinite(latNum) && Number.isFinite(lngNum);
+  const hasPin =
+    lat.trim() !== "" &&
+    lng.trim() !== "" &&
+    Math.abs(latNum) <= 90 &&
+    Math.abs(lngNum) <= 180 &&
+    Number.isFinite(latNum) &&
+    Number.isFinite(lngNum);
 
   /** For event handlers (search results, coordinates typed in the search box). */
   const place = (nextLat: number, nextLng: number) => onChange(formatCoordinate(nextLat), formatCoordinate(nextLng));
@@ -144,7 +154,7 @@ export function LocationPicker({
               if (event.key === "Escape") setResults(null);
             }}
             placeholder="Search a place, or paste a Google Maps link or coordinates"
-            aria-label="Search for the branch location"
+            aria-label={searchAriaLabel}
           />
           <InputGroupAddon align="inline-end">
             {query && (
@@ -195,10 +205,10 @@ export function LocationPicker({
           invalid && "border-destructive ring-3 ring-destructive/20",
         )}
       >
-        <div ref={containerRef} className="size-full" aria-label="Map: click to place the branch pin" />
+        <div ref={containerRef} className="size-full" aria-label="Map: click to place the pin" />
       </div>
       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span>Click the map or drag the pin to the exact shop entrance.</span>
+        <span>{hint}</span>
         {hasPin && (
           <Button type="button" variant="ghost" size="xs" onClick={() => onChange("", "")}>
             <XIcon data-icon="inline-start" />

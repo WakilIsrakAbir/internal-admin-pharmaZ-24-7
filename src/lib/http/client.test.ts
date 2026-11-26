@@ -67,6 +67,18 @@ describe("http client auth", () => {
     expect(authHeader(fetchMock.mock.calls[0])).toBe("Bearer old");
   });
 
+  it("passes FormData bodies raw without forcing Content-Type: application/json", async () => {
+    configureHttpAuth({ getAccessToken: () => token, refresh: async () => false, onUnauthorized: () => {} });
+    fetchMock.mockResolvedValueOnce(json(201, { payload: { count: 1, data: { doctorId: "d1" } }, page: null }));
+    const form = new FormData();
+    form.append("doctor", new Blob([JSON.stringify({ fullName: "Dr. Test" })], { type: "application/json" }));
+    await http.post("/api/v1/platform/doctors", form);
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.body).toBe(form);
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+    expect(authHeader(fetchMock.mock.calls[0])).toBe("Bearer old");
+  });
+
   it("refreshes once for concurrent 401s, then retries each request", async () => {
     const refresh = vi.fn(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));

@@ -1,10 +1,10 @@
 # PharmaZ247 platform API: contract used by the desktop app
 
 Source: the OpenAPI spec published by the backend at `https://api-dev.pharmaz247.com/api-docs`
-(PharmAid360 API v1.0.0, re-checked on 2026-11-25). The app uses 41 platform-admin endpoints: the original
-list plus the 2 POS offline-event endpoints, minus the 2 doctor endpoints whose screen is "Coming soon".
-`src/test/endpoint-coverage.test.ts` checks that every one is called, with nothing outside the list and
-the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this contract for offline work.
+(PharmAid360 API v1.0.0, re-checked on 2026-11-25). The app uses 45 platform-admin endpoints: the original
+list plus the 2 POS offline-event endpoints and the 2 doctor onboarding/chamber endpoints (with the 2 doctor
+verify/unverify endpoints now active too). `src/test/endpoint-coverage.test.ts` checks that every one is called,
+with nothing outside the list and the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this contract for offline work.
 
 ---
 
@@ -149,11 +149,16 @@ How the filters behave:
 
 Where: `src/features/pos-events/` (screen: **Operations → POS Events**).
 
-### Doctors (`PlatformDoctorVerifyController`): not used for now
+### Doctors (`PlatformDoctorOnboardingController`, `PlatformDoctorVerifyController`)
 
-`PATCH /platform/doctors/{id}/verify` and `/unverify` are listed by the backend, but the
-Doctor Verification screen currently shows "Coming soon", so the app doesn't call them.
-`src/test/endpoint-coverage.test.ts` keeps them in a `DEFERRED` list.
+- **UI placement:** **Tenants → Doctors** (`/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`) handles onboarding, BMDC verification/unverification, and chamber creation using strictly these 4 endpoints (matching the Companies UI pattern). **Operations → Doctor Verification** (`/doctor-verification`) remains marked **Soon** because no pending-verification doctor queue/list endpoint (`GET /platform/doctors`) exists yet.
+
+| Method / path | Request | Response |
+|---|---|---|
+| `POST /platform/doctors` | `multipart/form-data`: `doctor` JSON part (`fullName*`, `bmdcRegNo*`, `primarySpeciality*`, `phone*`, `password*` 8–72, optional `email`, `additionalSpecialities[]`, `attachedHospital`) + optional `photo` file | `DoctorRegisterResponse { accountId, doctorId, displayCode, email, phone, status }` (starts `PENDING_VERIFICATION` / unverified) |
+| `PATCH /platform/doctors/{id}/verify` | none | `DoctorProfileResponse` (`verified: true`); 409 if already verified |
+| `PATCH /platform/doctors/{id}/unverify` | none | `DoctorProfileResponse` (`verified: false`); 409 if already unverified |
+| `POST /platform/doctors/{id}/chambers` | `ChamberCreateRequest` (`name*`, optional location/BD geo/GPS, fees, consultation/practice type, `availability[]`) | `ChamberResponse`; requires active + verified doctor (409 otherwise) |
 
 ### Notifications (`PlatformNotificationController`)
 

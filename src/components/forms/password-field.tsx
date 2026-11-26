@@ -1,16 +1,25 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Controller, type Control } from "react-hook-form";
+import { Controller, type Control, type FieldPath, type FieldValues } from "react-hook-form";
 import { CheckIcon, CopyIcon, EyeIcon, EyeOffIcon, WandSparklesIcon } from "lucide-react";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { notify } from "@/lib/notify";
 import { generatePassword } from "@/lib/password";
-import type { OnboardingValues } from "../schemas";
 
-/** Super admin password: type one, or generate a strong one, then show / copy it to hand over. */
-export function PasswordField({ control, className }: { control: Control<OnboardingValues>; className?: string }) {
+/** Password input with show/hide, copy, and generator button. */
+export function PasswordField<T extends FieldValues>({
+  control,
+  name = "password" as FieldPath<T>,
+  description = "8–128 characters. Copy it now and share it with the owner privately.",
+  className,
+}: {
+  control: Control<T>;
+  name?: FieldPath<T>;
+  description?: string;
+  className?: string;
+}) {
   const id = useId();
   const [visible, setVisible] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -18,12 +27,12 @@ export function PasswordField({ control, className }: { control: Control<Onboard
   return (
     <Controller
       control={control}
-      name="password"
+      name={name}
       render={({ field, fieldState }) => {
         async function copy() {
           if (!field.value) return;
           try {
-            await navigator.clipboard.writeText(field.value);
+            await navigator.clipboard.writeText(String(field.value));
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1500);
           } catch (error) {
@@ -43,6 +52,7 @@ export function PasswordField({ control, className }: { control: Control<Onboard
               <InputGroupInput
                 {...field}
                 id={id}
+                value={field.value ?? ""}
                 type={visible ? "text" : "password"}
                 autoComplete="new-password"
                 spellCheck={false}
@@ -70,7 +80,7 @@ export function PasswordField({ control, className }: { control: Control<Onboard
                 </InputGroupButton>
               </InputGroupAddon>
             </InputGroup>
-            <FieldDescription>8–128 characters. Copy it now and share it with the owner privately.</FieldDescription>
+            <FieldDescription>{description}</FieldDescription>
             <FieldError errors={[fieldState.error]} />
           </Field>
         );

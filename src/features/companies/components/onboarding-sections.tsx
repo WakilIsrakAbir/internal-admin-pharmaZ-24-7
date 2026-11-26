@@ -12,13 +12,13 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldSeparator } from 
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { SelectField, TextareaField, TextField } from "@/components/forms/form-fields";
+import { LocationPicker } from "@/components/forms/location-picker";
+import { PasswordField } from "@/components/forms/password-field";
 import { GeoCascadeFields } from "@/features/geography/components/geo-cascade-fields";
 import { useModuleCatalog } from "@/features/modules/hooks";
 import { cn } from "@/lib/utils";
 import { ONBOARDING_MODULES, resolveOnboardingModules } from "../onboarding-modules";
 import { branchCodeFrom, CURRENCIES, type OnboardingSectionId, type OnboardingValues } from "../schemas";
-import { LocationPicker } from "./location-picker";
-import { PasswordField } from "./password-field";
 
 type Form = UseFormReturn<OnboardingValues>;
 
@@ -311,6 +311,8 @@ export function BranchFields({ form }: { form: Form }) {
           lat={lat}
           lng={lng}
           invalid={Boolean(latError || lngError)}
+          hint="Click the map or drag the pin to the exact shop entrance."
+          searchAriaLabel="Search for the branch location"
           onChange={(nextLat, nextLng) => {
             const options = { shouldDirty: true, shouldTouch: true, shouldValidate: true };
             setValue("gpsLat", nextLat, options);

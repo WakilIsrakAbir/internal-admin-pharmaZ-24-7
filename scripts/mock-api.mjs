@@ -169,11 +169,38 @@ const labTests = [
 ].map(([name, searchAliases, source], i) => ({ id: uuid(), name, searchAliases, active: i !== 9, source, createdByDoctorId: null, createdBy: null, createdByCompanyId: null, createdAt: daysAgo(200 - i * 10), updatedAt: daysAgo(i * 5), deleted: false }));
 
 const doctors = Array.from({ length: 12 }, (_, i) => ({
-  accountId: uuid(), doctorId: uuid(), email: `doctor${i + 1}@clinic.example`, verified: i % 2 === 0, active: true,
-  firstName: ["Ayesha", "Kamal", "Nadia", "Rashed", "Sharmin", "Tareq"][i % 6], lastName: ["Rahman", "Hossain", "Chowdhury", "Ahmed"][i % 4],
-  bmdcRegNo: `A-${String(40000 + i * 113)}`, primarySpeciality: ["Medicine", "Paediatrics", "Cardiology"][i % 3],
+  accountId: uuid(),
+  doctorId: uuid(),
+  displayCode: `DOC-${String(1001 + i)}`,
+  email: `doctor${i + 1}@clinic.example`,
+  phone: `01711${String(100000 + i).slice(-6)}`,
+  verified: i % 2 === 0,
+  active: true,
+  firstName: ["Ayesha", "Kamal", "Nadia", "Rashed", "Sharmin", "Tareq"][i % 6],
+  lastName: ["Rahman", "Hossain", "Chowdhury", "Ahmed"][i % 4],
+  bmdcRegNo: `A-${String(40000 + i * 113)}`,
+  primarySpeciality: ["Medicine", "Paediatrics", "Cardiology"][i % 3],
+  additionalSpecialities: [],
+  attachedHospital: "Dhaka Medical Center",
+  chambers: [],
 }));
-const doctorResponse = (d) => ({ ...d, fullName: `Dr. ${d.firstName} ${d.lastName}`, updatedAt: now() });
+const doctorResponse = (d) => ({
+  accountId: d.accountId,
+  doctorId: d.doctorId,
+  email: d.email,
+  verified: d.verified,
+  active: d.active,
+  phone: d.phone,
+  firstName: d.firstName,
+  lastName: d.lastName,
+  fullName: d.fullName ?? `Dr. ${d.firstName} ${d.lastName}`,
+  bmdcRegNo: d.bmdcRegNo,
+  primarySpeciality: d.primarySpeciality,
+  additionalSpecialities: d.additionalSpecialities,
+  attachedHospital: d.attachedHospital,
+  chambers: d.chambers.map((c) => ({ chamberId: c.id, name: c.name, address: c.address, consultationType: c.consultationType, practiceType: c.practiceType })),
+  updatedAt: now(),
+});
 
 // ---------------------------------------------------------------------------
 // Tokens (fake JWTs: signature is not checked, `exp` is real)
@@ -502,7 +529,115 @@ route("GET", "/platform/master-data/bd/divisions/:divisionId/districts/:district
   return district ? ok(cities.filter((c) => c.districtId === district.id)) : fail(404, "DISTRICT_NOT_FOUND", "District not found in this division");
 });
 
-// PlatformDoctorVerifyController (Bearer)
+// PlatformDoctorOnboardingController & PlatformDoctorVerifyController (Bearer)
+route("POST", "/platform/doctors", "bearer", ({ body }) => {
+  const errors = [];
+  if (blank(body.fullName)) errors.push(["fullName", "Full name is required"]);
+  if (blank(body.bmdcRegNo)) errors.push(["bmdcRegNo", "BMDC registration number is required"]);
+  if (blank(body.primarySpeciality)) errors.push(["primarySpeciality", "Primary speciality is required"]);
+  if (blank(body.phone)) errors.push(["phone", "Phone is required"]);
+  if (blank(body.password) || String(body.password).length < 8) errors.push(["password", "Password must be 8–72 characters"]);
+  if (errors.length) return invalid(errors);
+  if (doctors.some((d) => d.bmdcRegNo.toLowerCase() === String(body.bmdcRegNo).trim().toLowerCase())) {
+    return fail(409, "DOCTOR_BMDC_EXISTS", "A doctor with this BMDC registration number already exists");
+  }
+  if (doctors.some((d) => d.phone === body.phone)) {
+    return fail(409, "DOCTOR_PHONE_EXISTS", "A doctor with this phone already exists");
+  }
+  if (!blank(body.email) && doctors.some((d) => d.email?.toLowerCase() === String(body.email).toLowerCase())) {
+    return fail(409, "DOCTOR_EMAIL_EXISTS", "A doctor with this email already exists");
+  }
+  const doctor = {
+    accountId: uuid(),
+    doctorId: uuid(),
+    displayCode: `DOC-${String(1001 + doctors.length)}`,
+    fullName: String(body.fullName).trim(),
+    firstName: String(body.fullName).trim().split(" ")[0],
+    lastName: String(body.fullName).trim().split(" ").slice(1).join(" "),
+    bmdcRegNo: String(body.bmdcRegNo).trim(),
+    primarySpeciality: String(body.primarySpeciality).trim(),
+    additionalSpecialities: Array.isArray(body.additionalSpecialities) ? body.additionalSpecialities : [],
+    attachedHospital: body.attachedHospital ?? null,
+    phone: String(body.phone).trim(),
+    email: body.email ?? null,
+    verified: false,
+    active: true,
+    chambers: [],
+  };
+  doctors.push(doctor);
+  return created(
+    {
+      accountId: doctor.accountId,
+      doctorId: doctor.doctorId,
+      displayCode: doctor.displayCode,
+      email: doctor.email,
+      phone: doctor.phone,
+      status: "PENDING_VERIFICATION",
+    },
+    "Doctor created (pending verification)",
+  );
+});
+
+route("POST", "/platform/doctors/:id/chambers", "bearer", ({ params, body }) => {
+  const doctor = doctors.find((d) => d.doctorId === params.id || d.accountId === params.id);
+  if (!doctor) return fail(404, "DOCTOR_NOT_FOUND", "Doctor not found");
+  if (!doctor.active || !doctor.verified) {
+    return fail(409, "DOCTOR_NOT_VERIFIED", "Doctor must be verified and active before creating a chamber");
+  }
+  if (blank(body.name) || !/\p{L}/u.test(String(body.name))) {
+    return invalid([["name", "Chamber name is required and must contain a letter", body.name ?? ""]]);
+  }
+  if (doctor.chambers.some((c) => c.name.toLowerCase() === String(body.name).trim().toLowerCase())) {
+    return fail(409, "CHAMBER_ALREADY_EXISTS", "A chamber with this name already exists for this doctor");
+  }
+  const chamberId = uuid();
+  const sessions = Array.isArray(body.availability)
+    ? body.availability.map((s) => ({
+        id: uuid(),
+        doctorId: doctor.doctorId,
+        chamberId,
+        sessionName: s.sessionName,
+        dayOfWeek: Array.isArray(s.daysOfWeek) ? s.daysOfWeek[0] ?? null : null,
+        specificDate: s.specificDate ?? null,
+        sessionStart: s.sessionStart,
+        sessionEnd: s.sessionEnd,
+        avgConsultationTime: s.avgConsultationTime ?? body.avgConsultationTime ?? 15,
+        consultationTypes: s.consultationTypes ?? [],
+        active: true,
+        createdAt: now(),
+        updatedAt: now(),
+      }))
+    : [];
+  const chamber = {
+    id: chamberId,
+    ownerType: "DOCTOR",
+    ownerDoctorId: doctor.doctorId,
+    name: String(body.name).trim(),
+    address: body.address ?? null,
+    postalCode: body.postalCode ?? null,
+    phone: body.phone ?? null,
+    gpsLat: body.gpsLat ?? null,
+    gpsLng: body.gpsLng ?? null,
+    divisionId: body.divisionId ?? null,
+    districtId: body.districtId ?? null,
+    cityId: body.cityId ?? null,
+    avgConsultationTime: body.avgConsultationTime ?? 15,
+    lift: body.lift ?? null,
+    room: body.room ?? null,
+    notes: body.notes ?? null,
+    scheduleEffectiveFrom: body.scheduleEffectiveFrom ?? null,
+    consultationType: body.consultationType ?? "IN_PERSON",
+    practiceType: body.practiceType ?? "PRIVATE",
+    active: true,
+    createdAt: now(),
+    updatedAt: now(),
+    linkedDoctors: [{ doctorId: doctor.doctorId, doctorName: doctor.fullName ?? `Dr. ${doctor.firstName} ${doctor.lastName}`, status: "ACTIVE" }],
+    sessions,
+  };
+  doctor.chambers.push(chamber);
+  return created(chamber, "Chamber created");
+});
+
 for (const action of ["verify", "unverify"]) {
   route("PATCH", `/platform/doctors/:id/${action}`, "bearer", ({ params }) => {
     const doctor = doctors.find((d) => d.doctorId === params.id || d.accountId === params.id);
@@ -681,9 +816,22 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://localhost:${PORT}`);
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
+  const rawBuffer = Buffer.concat(chunks);
+  const contentType = String(req.headers["content-type"] ?? "");
   let body = {};
   try {
-    body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+    if (rawBuffer.length > 0 && /^multipart\/form-data/i.test(contentType)) {
+      const form = await new Request("http://localhost/", {
+        method: "POST",
+        headers: { "content-type": contentType },
+        body: rawBuffer,
+      }).formData();
+      const doctorPart = form.get("doctor");
+      const rawDoctor = typeof doctorPart === "string" ? doctorPart : doctorPart ? await doctorPart.text() : "{}";
+      body = JSON.parse(rawDoctor);
+    } else if (rawBuffer.length > 0) {
+      body = JSON.parse(rawBuffer.toString("utf8"));
+    }
   } catch {
     return send(res, 400, fail(400, "MALFORMED_JSON", "Malformed JSON").body);
   }

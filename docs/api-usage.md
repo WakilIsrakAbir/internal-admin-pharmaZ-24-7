@@ -6,10 +6,10 @@ Checked on 11 Nov 2026 against the backend's platform endpoint list (41 endpoint
 
 | | Count | Endpoints |
 |---|---|---|
-| Listed endpoints the app calls | **40** | 39 of the 41, plus `GET /platform/pos/offline-events` |
-| Listed endpoints the app does **not** call | **2** | `PATCH /platform/doctors/{id}/verify`, `PATCH /platform/doctors/{id}/unverify` (the Doctor Verification screen shows "Coming soon") |
-| PharmaZ247 endpoints **outside** the list | **1** | `GET /api/v1/platform/pos/offline-events/{id}` |
-| Calls outside the PharmaZ247 API | **2 hosts** | OpenStreetMap map tiles and Nominatim place search, used only by the onboarding map |
+| Listed endpoints the app calls | **45** | All 41 original endpoints plus the 2 POS offline-event endpoints and `POST /platform/doctors` + `POST /platform/doctors/{id}/chambers` (with `PATCH /platform/doctors/{id}/verify` & `/unverify` now active) |
+| Listed endpoints the app does **not** call | **0** | None (`DEFERRED` is empty) |
+| PharmaZ247 endpoints **outside** the list | **1** | `GET /api/v1/platform/pos/offline-events/{id}` (included in `endpoint-coverage.test.ts`) |
+| Calls outside the PharmaZ247 API | **2 hosts** | OpenStreetMap map tiles and Nominatim place search, used only by the onboarding / chamber maps |
 
 ### 1. PharmaZ247 endpoint outside the list
 
@@ -129,12 +129,16 @@ Path: [`resources.ts:138`](../src/features/master-data/resources.ts#L138). Same 
 | GET | [`…/bd/divisions/{divisionId}/districts`](../src/lib/http/endpoints.ts#L61) | [`geography/api.ts:14`](../src/features/geography/api.ts#L14) | [`geography/hooks.ts:21`](../src/features/geography/hooks.ts#L21) `useDistricts` | Same three places ([`geography-browser.tsx:111`](../src/features/geography/components/geography-browser.tsx#L111), [`geo-cascade-fields.tsx:30`](../src/features/geography/components/geo-cascade-fields.tsx#L30)) |
 | GET | [`…/districts/{districtId}/cities`](../src/lib/http/endpoints.ts#L62) | [`geography/api.ts:16`](../src/features/geography/api.ts#L16) | [`geography/hooks.ts:46`](../src/features/geography/hooks.ts#L46) `useCities` | Same three places ([`geography-browser.tsx:112`](../src/features/geography/components/geography-browser.tsx#L112), [`geo-cascade-fields.tsx:31`](../src/features/geography/components/geo-cascade-fields.tsx#L31)) |
 
-### Doctors (PlatformDoctorVerifyController): not called
+### Doctors (`PlatformDoctorOnboardingController`, `PlatformDoctorVerifyController`)
 
-| Method | Path | Status |
-|---|---|---|
-| PATCH | `/platform/doctors/{id}/verify` | Not called. The Doctor Verification screen shows "Coming soon" ([`app/(console)/doctors/page.tsx`](../src/app/%28console%29/doctors/page.tsx)). Note in [`endpoints.ts:66-67`](../src/lib/http/endpoints.ts#L66-L67); kept in `DEFERRED` in the coverage test. |
-| PATCH | `/platform/doctors/{id}/unverify` | Same. |
+> Note: No platform doctor-list or verification-queue endpoint exists in the backend API. **Tenants → Doctors** (`/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`) mirrors the Companies UI using local PC tracking (`useDoctorsStore`) + **Act on Doctor ID** (UUID dialog), calling strictly these four endpoints. **Operations → Doctor Verification** (`/doctor-verification`) remains marked **Soon**.
+
+| Method | Path | API function | Hook | Screen |
+|---|---|---|---|---|
+| POST | [`/platform/doctors`](../src/lib/http/endpoints.ts#L68) | [`doctors/api.ts:21`](../src/features/doctors/api.ts#L21) `doctorsApi.create` | [`doctors/hooks.ts:8`](../src/features/doctors/hooks.ts#L8) `useCreateDoctor` | Onboard doctor ([`onboard-doctor-view.tsx`](../src/features/doctors/components/onboard-doctor-view.tsx)) |
+| PATCH | [`/platform/doctors/{id}/verify`](../src/lib/http/endpoints.ts#L70) | [`doctors/api.ts:27`](../src/features/doctors/api.ts#L27) `doctorsApi.verify` | [`doctors/hooks.ts:22`](../src/features/doctors/hooks.ts#L22) `useVerifyDoctor` | Doctors list / UUID dialog & Doctor profile ([`doctors-view.tsx`](../src/features/doctors/components/doctors-view.tsx), [`doctor-detail-view.tsx`](../src/features/doctors/components/doctor-detail-view.tsx)) |
+| PATCH | [`/platform/doctors/{id}/unverify`](../src/lib/http/endpoints.ts#L71) | [`doctors/api.ts:32`](../src/features/doctors/api.ts#L32) `doctorsApi.unverify` | [`doctors/hooks.ts:34`](../src/features/doctors/hooks.ts#L34) `useUnverifyDoctor` | Doctors list / UUID dialog & Doctor profile ([`doctors-view.tsx`](../src/features/doctors/components/doctors-view.tsx), [`doctor-detail-view.tsx`](../src/features/doctors/components/doctor-detail-view.tsx)) |
+| POST | [`/platform/doctors/{id}/chambers`](../src/lib/http/endpoints.ts#L69) | [`doctors/api.ts:37`](../src/features/doctors/api.ts#L37) `doctorsApi.createChamber` | [`doctors/hooks.ts:46`](../src/features/doctors/hooks.ts#L46) `useCreateChamber` | Create chamber ([`chamber-form.tsx`](../src/features/doctors/components/chamber-form.tsx), [`create-chamber-view.tsx`](../src/features/doctors/components/create-chamber-view.tsx)) |
 
 ### Notifications (PlatformNotificationController)
 
@@ -149,7 +153,9 @@ Path: [`resources.ts:138`](../src/features/master-data/resources.ts#L138). Same 
 | GET | [`/platform/pos/offline-events`](../src/lib/http/endpoints.ts#L71) | [`pos-events/api.ts:24`](../src/features/pos-events/api.ts#L24) `posEventsApi.list` | [`pos-events/hooks.ts:12`](../src/features/pos-events/hooks.ts#L12) `usePosEvents` | POS Events ([`pos-events-view.tsx:24`](../src/features/pos-events/components/pos-events-view.tsx#L24)) |
 | GET | [`/platform/pos/offline-events/{id}`](../src/lib/http/endpoints.ts#L72) **(outside the list)** | [`pos-events/api.ts:48`](../src/features/pos-events/api.ts#L48) `posEventsApi.get` | [`pos-events/hooks.ts:21`](../src/features/pos-events/hooks.ts#L21) `usePosEvent` | Event dialog ([`event-detail-dialog.tsx:42`](../src/features/pos-events/components/event-detail-dialog.tsx#L42)) |
 
-## Completed migration (2026-11-25): API key removal → Bearer JWT
+## Completed updates (2026-11-25)
+
+### 1. API key removal → Bearer JWT
 
 Verified against the live OpenAPI spec (`https://api-dev.pharmaz247.com/api-docs`): `securitySchemes` defines only `bearerAuth` (JWT), and `apiKey` was removed from `OnboardingRequest` and `UpdateCompanyModulesRequest`.
 
@@ -175,3 +181,15 @@ Verified against the live OpenAPI spec (`https://api-dev.pharmaz247.com/api-docs
 | | [`src/test/endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) | Removed `savePlatformApiKey` and `API_KEY_ENDPOINTS`; asserted `"Bearer jwt"` on all authenticated endpoints. |
 | | [`src/test/api-flow.integration.test.ts`](../src/test/api-flow.integration.test.ts) | Removed `MOCK_PLATFORM_API_KEY` and tested `modulesApi.catalog()` with the Bearer JWT. |
 | Docs & env comments | [`README.md`](../README.md), [`.env.example`](../.env.example), [`Plan.md`](../Plan.md) | Removed obsolete `PLATFORM_API_KEY` / `mock-platform-key` instructions. |
+
+### 2. Doctor onboarding, BMDC verification & independent chambers (strict 4-API flow)
+
+Implemented **Tenants → Doctors** (right below **Companies**, using the same DataTable list, sticky checklist onboarding form, and 2-column detail page) while keeping **Operations → Doctor Verification** (`/doctor-verification`) marked **Soon** since no pending-verification queue/list API exists.
+
+| Area | Files | Summary |
+|---|---|---|
+| HTTP multipart & endpoints | [`src/lib/http/client.ts`](../src/lib/http/client.ts), [`src/lib/http/endpoints.ts`](../src/lib/http/endpoints.ts) | Added `FormData` support in `send()` and registered the 4 `/platform/doctors*` endpoints. |
+| Navigation & routes | [`src/config/navigation.ts`](../src/config/navigation.ts), [`src/app/(console)/doctors/*`](../src/app/%28console%29/doctors/page.tsx), [`src/app/(console)/doctor-verification/page.tsx`](../src/app/%28console%29/doctor-verification/page.tsx) | Placed **Doctors** under **Tenants** (below **Companies**); moved **Doctor Verification (`Soon`)** under **Operations** to `/doctor-verification`. |
+| Shared UI primitives | [`src/components/data-display/detail-card.tsx`](../src/components/data-display/detail-card.tsx), [`src/components/forms/location-picker.tsx`](../src/components/forms/location-picker.tsx), [`src/components/forms/password-field.tsx`](../src/components/forms/password-field.tsx) | Shared `DetailCard`/`Facts`, map picker, and password generator between Companies and Doctors. |
+| Doctors feature | [`src/features/doctors/schemas.ts`](../src/features/doctors/schemas.ts), [`api.ts`](../src/features/doctors/api.ts), [`hooks.ts`](../src/features/doctors/hooks.ts), [`doctors-store.ts`](../src/features/doctors/doctors-store.ts), [`components/*`](../src/features/doctors/components/doctors-view.tsx) | Companies-style list (`/doctors`), onboarding (`/doctors/new`), profile + BMDC verify/unverify + chambers (`/doctors/detail?id=`), and chamber creator (`/doctors/chamber?id=`). |
+| Mock & tests | [`scripts/mock-api.mjs`](../scripts/mock-api.mjs), [`schemas.test.ts`](../src/features/doctors/schemas.test.ts), [`client.test.ts`](../src/lib/http/client.test.ts), [`endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts), [`api-flow.integration.test.ts`](../src/test/api-flow.integration.test.ts) | Added multipart & doctor-chamber mock routes plus unit, coverage, and end-to-end tests. |

@@ -54,19 +54,20 @@ const OFFICIAL: [string, string][] = [
   ["GET", "/api/v1/platform/master-data/bd/divisions/{divisionId}/districts/{districtId}/cities"],
   // PlatformNotificationController
   ["POST", "/api/v1/platform/notifications"],
+  // PlatformDoctorOnboardingController & PlatformDoctorVerifyController
+  ["POST", "/api/v1/platform/doctors"],
+  ["POST", "/api/v1/platform/doctors/{id}/chambers"],
+  ["PATCH", "/api/v1/platform/doctors/{id}/verify"],
+  ["PATCH", "/api/v1/platform/doctors/{id}/unverify"],
   // Platform — POS Offline Events
   ["GET", "/api/v1/platform/pos/offline-events"],
   ["GET", "/api/v1/platform/pos/offline-events/{id}"],
 ];
 
 /**
- * Listed by the backend but intentionally not called yet (their screens show "Coming soon").
- * They are NOT in OFFICIAL, so any call to them fails the "outside the list" check.
+ * Listed by the backend but intentionally not called yet.
  */
-export const DEFERRED: [string, string][] = [
-  ["PATCH", "/api/v1/platform/doctors/{id}/verify"],
-  ["PATCH", "/api/v1/platform/doctors/{id}/unverify"],
-];
+export const DEFERRED: [string, string][] = [];
 
 const sent: { method: string; path: string; authorization?: string }[] = [];
 
@@ -89,8 +90,8 @@ beforeAll(() => {
       path: new URL(String(input)).pathname,
       authorization: (init?.headers as Record<string, string> | undefined)?.Authorization,
     });
-    // A body every mapper accepts.
-    return new Response(JSON.stringify({ id: "1", companyId: "9", code: "C1", name: "N", accessToken: "a.b.c" }), {
+      // A body every mapper accepts.
+      return new Response(JSON.stringify({ id: "1", doctorId: "d1", companyId: "9", code: "C1", name: "N", accessToken: "a.b.c" }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -110,6 +111,8 @@ describe("endpoint coverage", () => {
     const { geographyApi } = await import("@/features/geography/api");
     const { posEventsApi } = await import("@/features/pos-events/api");
     const { notificationsApi } = await import("@/features/notifications/api");
+    const { doctorsApi } = await import("@/features/doctors/api");
+    const { emptyDoctorRegister, emptyChamberCreate } = await import("@/features/doctors/schemas");
     const { useSessionStore } = await import("@/features/auth/session-store");
     // Registers the session's token provider with the HTTP client, as the app does at start-up.
     await import("@/features/auth/session");
@@ -152,6 +155,10 @@ describe("endpoint coverage", () => {
     await posEventsApi.list({ companyId: "9", status: ["FAILED"], eventType: ["CREATE_SELL"] }, 1, 25);
     await posEventsApi.get("e1", "9");
     await notificationsApi.broadcast({ title: "T", body: "M", severity: "INFO", actionUrl: "", companies: [{ id: "9", name: "Co" }] });
+    await doctorsApi.create({ ...emptyDoctorRegister, fullName: "Dr. A", bmdcRegNo: "A-1", primarySpeciality: "Medicine", phone: "01711111111", password: "Password1" });
+    await doctorsApi.verify("d1");
+    await doctorsApi.createChamber("d1", { ...emptyChamberCreate, name: "Main Chamber" });
+    await doctorsApi.unverify("d1");
 
     const unknown = sent.filter((call) => !toTemplate(call.method, call.path)).map((c) => `${c.method} ${c.path}`);
     expect(unknown, "calls outside the official endpoint list").toEqual([]);
