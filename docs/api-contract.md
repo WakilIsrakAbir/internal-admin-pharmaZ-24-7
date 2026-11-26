@@ -1,10 +1,9 @@
 # PharmaZ247 platform API: contract used by the desktop app
 
-Source: the OpenAPI spec published by the backend at `https://api-dev.pharmaz247.com/api-docs`
-(PharmAid360 API v1.0.0, re-checked on 2026-11-25). The app uses 45 platform-admin endpoints: the original
-list plus the 2 POS offline-event endpoints and the 2 doctor onboarding/chamber endpoints (with the 2 doctor
-verify/unverify endpoints now active too). `src/test/endpoint-coverage.test.ts` checks that every one is called,
-with nothing outside the list and the right authentication scheme on each. `scripts/mock-api.mjs` reproduces this contract for offline work.
+Source: the OpenAPI spec published by the backend at `https://api-dev.pharmaz247.com/api-docs/internal-admin`
+(PharmAid360 API v1.0.0, synced on 2026-11-26). The app uses all **46** Internal Admin endpoints (`0` extra, `0` unused).
+`src/test/endpoint-coverage.test.ts` checks that every endpoint is called, with nothing outside the official spec and the right
+authentication scheme on each. `scripts/mock-api.mjs` reproduces this contract for offline work.
 
 ---
 
@@ -41,13 +40,20 @@ with nothing outside the list and the right authentication scheme on each. `scri
 | `POST /auth/platform/refresh` | `{ refreshToken* }` | `{ accessToken, refreshToken, tokenType, expiresIn }` |
 | `GET /auth/platform/me` | none | `{ id, email, firstName, lastName, isActive, createdAt }` |
 
-### Platform admins (`PlatformAdminController`)
+### Platform admins (`Platform Admin Management`, read-only)
+
+Startup-seeded platform administrators; cannot be created or deactivated via API.
 
 | Method / path | Request | Response |
 |---|---|---|
 | `GET /platform/admins` | none (no paging; searched and paged in the app) | `[PlatformAdminResponse]` |
-| `POST /platform/admins` | `{ email*, password* (8–128), firstName* (≤100), lastName* (≤100) }` | `PlatformAdminResponse`; 409 `USER_ALREADY_EXISTS` |
-| `PATCH /platform/admins/{id}/deactivate` | none | void (there is no reactivate endpoint) |
+
+### Platform audit log (`Platform Administration`)
+
+| Method / path | Request | Response |
+|---|---|---|
+| `GET /platform/audit` | `?companyId&actionType&from&to&page&size&sort` (`from`/`to`: `yyyy-MM-dd` Asia/Dhaka; `sort`: `createdAt\|companyName`; `size`: `1–2000`) | page of `PlatformAuditLogResponse { id, companyId, companyName, actionType, actionLabel, detail, changes[{ field, before, after }], ipAddress, createdAt }` |
+| `GET /platform/audit/action-types` | none | `[{ code, label }]` |
 
 ### Companies and modules (`PlatformCompanyController`, `PlatformModuleController`)
 
@@ -78,7 +84,7 @@ with nothing outside the list and the right authentication scheme on each. `scri
 
 **Onboarding modules.** The form offers exactly the 13 modules of the web admin's *Module Subscriptions* step, in its order: Sales, Inventory, Purchase, POS (these four pre-ticked), Accounts, Appointment, Portal, Master Data, Customer Portal, Notifications, User Management, Setup, Reports (`src/features/companies/onboarding-modules.ts`). Other catalog modules are not offered here. Keys: the spec has no module enum, but the backend matches a role's permission prefixes (`MODULE:SUBMODULE:ACTION`) against subscribed module keys, and those prefixes give `SALES`, `INVENTORY`, `PURCHASE`, `POS`, `ACCOUNTS`, `APPOINTMENT`, `MASTER_DATA`, `USER_MGMT`, `SETUP` and `REPORTS`. Portal, Customer Portal and Notifications appear in no permission, so the app matches every module against `GET /platform/modules` by key candidates (e.g. `PORTAL`, `CUSTOMER_PORTAL`, `NOTIFICATIONS`) and then by label, and sends the catalog's own key. A module the catalog doesn't offer is shown greyed out ("Not offered by this server") and is never sent.
 
-**Map pin (the only calls outside this API).** The branch map uses OpenStreetMap: tiles from `https://tile.openstreetmap.org` and place search from `https://nominatim.openstreetmap.org` (Bangladesh only, run on Enter or Search, never while typing). The release CSP allows exactly these two hosts (`img-src` and `connect-src` in `src-tauri/tauri.conf.json`). Google Maps links and plain `lat, lng` text are parsed locally without any request.
+**Coordinates helper (zero external calls).** Branch & chamber GPS coordinates (`gpsLat`, `gpsLng`) are entered manually or parsed offline from pasted Google Maps URLs (`src/lib/geo/coordinates.ts` + `src/components/forms/location-picker.tsx`). Release CSP allows zero third-party network hosts.
 
 ### Master data: dosage forms and units (`PlatformLookupAdminController`, Bearer)
 
@@ -149,12 +155,13 @@ How the filters behave:
 
 Where: `src/features/pos-events/` (screen: **Operations → POS Events**).
 
-### Doctors (`PlatformDoctorOnboardingController`, `PlatformDoctorVerifyController`)
+### Doctors (`Platform — Doctors`, `Doctor Onboarding`, `Doctor Verification`)
 
-- **UI placement:** **Tenants → Doctors** (`/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`) handles onboarding, BMDC verification/unverification, and chamber creation using strictly these 4 endpoints (matching the Companies UI pattern). **Operations → Doctor Verification** (`/doctor-verification`) remains marked **Soon** because no pending-verification doctor queue/list endpoint (`GET /platform/doctors`) exists yet.
+- **UI placement:** **Tenants → Doctors** (`/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`) and **Operations → Doctor Verification** (`/doctor-verification`) load live doctors via `GET /platform/doctors`, while locally created chambers remain cached in `doctors-store.ts` because no `GET /doctors/{id}/chambers` endpoint exists.
 
 | Method / path | Request | Response |
 |---|---|---|
+| `GET /platform/doctors` | `?search&bmdcRegNo&specialisation&active&verified&page&size` | page of `DoctorResponse { id, displayCode, fullName, bmdcRegNo, primarySpeciality, additionalSpecialities, designation, formerPosition, degrees, qualifications, attachedHospital, phone, email, address, gpsLat, gpsLng, notes, verified, active, experienceYears, fee*, photoUrl, createdAt, updatedAt }` |
 | `POST /platform/doctors` | `multipart/form-data`: `doctor` JSON part (`fullName*`, `bmdcRegNo*`, `primarySpeciality*`, `phone*`, `password*` 8–72, optional `email`, `additionalSpecialities[]`, `attachedHospital`) + optional `photo` file | `DoctorRegisterResponse { accountId, doctorId, displayCode, email, phone, status }` (starts `PENDING_VERIFICATION` / unverified) |
 | `PATCH /platform/doctors/{id}/verify` | none | `DoctorProfileResponse` (`verified: true`); 409 if already verified |
 | `PATCH /platform/doctors/{id}/unverify` | none | `DoctorProfileResponse` (`verified: false`); 409 if already unverified |

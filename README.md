@@ -16,15 +16,15 @@ The build plan is in [Plan.md](Plan.md). The request and response fields the app
 
 | Area | State |
 |---|---|
-| Screens: login, overview, companies (list, onboarding, profile, modules), **doctors (list, onboarding, profile, BMDC verification, independent chambers)**, manufacturers, lab tests, dosage forms, units, BD geography, **POS events**, notifications, platform admins, preferences | Built. Checked against the mock API, Vitest suites, and `next build`. |
-| Module Catalog, Doctor Verification | Show **"Coming soon"** with a back button (marked "Soon" in the sidebar), until their list/queue endpoints or content are defined. |
-| Company onboarding | One page with four sections (company and DGDA licence, super admin, main branch with an OpenStreetMap pin, modules), a live checklist and a sticky Create bar. Fields follow the web admin's onboarding form. |
-| Company page | One page, no tabs: company profile, main branch (with a one-line DGDA licence status), super admin, provisioning timeline, tenant status switch and switches for the 13 platform modules (on applies at once; off asks first). Edit opens a side panel with the five fields the API can change. |
-| Doctors (**Tenants → Doctors**) | Mirrors the Companies UI: DataTable list of locally tracked doctors + **Act on Doctor ID** UUID dialog, Companies-style onboarding form (`/doctors/new`, `multipart/form-data` with optional photo), and a two-column Doctor detail page (`/doctors/detail?id=`) with BMDC verification switch (`verify` / `unverify`) and independent chamber creation (`/doctors/chamber?id=`, verified doctors only, with BD geography, OpenStreetMap pin, fees, and availability sessions). |
+| Screens: login, overview, companies (list, onboarding, profile, modules), **doctors (live list, onboarding, profile, verification queue, independent chambers)**, manufacturers, lab tests, dosage forms, units, BD geography, **POS events**, **audit log**, notifications, platform admins (read-only), preferences | Built. Checked against the mock API, Vitest suites, and `next build`. |
+| Module Catalog | Shows **"Coming soon"** with a back button (marked "Soon" in the sidebar), until management actions are defined (`GET /platform/modules` is live in Company onboarding & switches). |
+| Company onboarding | One page with four sections (company and DGDA licence, super admin, main branch with offline coordinate / Google Maps URL parser, modules), a live checklist and a sticky Create bar. Fields follow the web admin's onboarding form. |
+| Company page | One page, no tabs: company profile, main branch (with a one-line DGDA licence status), super admin, provisioning timeline, tenant status switch, audit log link, and switches for the 13 platform modules (on applies at once; off asks first). Edit opens a side panel with the five fields the API can change. |
+| Doctors (**Tenants → Doctors** & **Operations → Doctor Verification**) | Live platform registry (`GET /platform/doctors`) with search, verification/account filters, BMDC Verification queue (`/doctor-verification`), Companies-style onboarding (`/doctors/new`, `multipart/form-data` with optional photo), profile (`/doctors/detail?id=`) with BMDC switch (`verify`/`unverify`), and independent chambers (`/doctors/chamber?id=`). |
 | Lists and screen sizes | Lists show as many rows as fit on the screen ("Auto", the default; 10/25/50/100 can still be picked), so they don't scroll. Columns drop on narrow screens; the sidebar turns into icons below 1024px and a menu drawer below 768px. Page headers with a Back link or a list's search and filters stay pinned while the page scrolls. Checked at 1920×1080, 1366×768, 820×1180 and 390×844. |
-| API layer, session and token refresh | 108 automated tests pass, including a full flow over HTTP against the mock API. |
-| Endpoint compliance | All 45 endpoints are used, nothing else, each with the Bearer JWT (except login/refresh) (`src/test/endpoint-coverage.test.ts`). |
-| `next build` static export (22 prerendered routes), TypeScript, ESLint | Passing |
+| API layer, session, auto-updater, and token refresh | 113 automated tests pass, including updater scheduling and a full flow over HTTP against the mock API. |
+| Endpoint compliance | All 46 Internal Admin OpenAPI endpoints are used, nothing else (`0` external map calls), each with the Bearer JWT (except login/refresh) (`src/test/endpoint-coverage.test.ts`). |
+| `next build` static export (25 static pages), TypeScript, ESLint | Passing |
 | Rust side: secure token storage, plugins, capabilities, CSP, icons | Compiles cleanly (`cargo check`, `clippy -D warnings`, `fmt`). Checked in both `tauri:dev` and the **release build**: sign-in goes through the Rust HTTP plugin, the token is saved to and restored from Windows Credential Manager, and the release CSP raised no errors. |
 | Installers | `npm run tauri:build` produces an `.msi` (3.9 MB) and an NSIS `setup.exe` (3.1 MB). |
 | Real backend | Connected to `https://api-dev.pharmaz247.com`. The DTOs, envelope, errors and per-endpoint authentication follow its OpenAPI spec ([docs/api-contract.md](docs/api-contract.md)). |
@@ -134,7 +134,7 @@ and a full flow against the mock.
 src/
   app/                  routes only: (auth)/login, (console)/... thin pages
   features/<module>/    api.ts · schemas.ts (DTO mapping + zod forms) · hooks.ts · components/
-    auth  companies  modules  master-data  geography  admins  doctors  notifications  overview  preferences
+    auth  admins  audit  companies  modules  master-data  geography  doctors  pos-events  notifications  overview  preferences  updater
   components/
     ui/                 shadcn primitives (generated)
     layout/             app shell, sidebar (+ mobile drawer), top bar, page header
@@ -166,8 +166,17 @@ scripts/                sync-http-scope.mjs · mock-api.mjs
   When an endpoint returns a plain array, lists page, search and filter locally so the UI behaves the same either way.
 - **Master data** screens are driven by configuration ([`features/master-data/resources.ts`](src/features/master-data/resources.ts)).
   Changing a resource's fields updates its table, form, validation and request body together.
-- **Safety.** Deactivating a company or an admin requires typing its name or email. Notifications and doctor
-  verification ask for confirmation. A coloured environment badge is always visible.
+- **Safety.** Deactivating a company requires typing its name. Notifications and doctor
+  verification withdrawal ask for confirmation. A coloured environment badge is always visible.
+- **Auto-updates.** Desktop builds ship `tauri-plugin-updater` + `tauri-plugin-process` (`src/features/updater/`),
+  checking `latest.json` silently 2.5s after launch, every 30 minutes while running (plus on window wake if overdue),
+  and manually from **Preferences → About & Updates**. Pushing app
+  changes to `main` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to increment the
+  SemVer patch version automatically (starting at `0.1.1`), compile & sign the Windows installer via
+  `TAURI_SIGNING_PRIVATE_KEY`, and publish a GitHub Release with updater artifacts. *(Note: Add
+  `TAURI_SIGNING_PRIVATE_KEY` in GitHub Secrets; to keep the source repo **Private**, set `RELEASE_REPO` var and
+  `RELEASE_REPO_TOKEN` secret pointing to a public releases-only repo like `WakilIsrakAbir/internal-admin-pharmaZ-24-7-releases`
+  with an initial branch, or host `latest.json` behind an authenticated backend/CDN endpoint.)*
 
 ## Troubleshooting
 

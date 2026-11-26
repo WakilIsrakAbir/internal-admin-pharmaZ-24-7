@@ -5,17 +5,15 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-/** The platform endpoint list, as provided by the backend team. */
+/** The platform endpoint list, matching the live Internal Admin OpenAPI spec (`/api-docs/internal-admin`). */
 const OFFICIAL: [string, string][] = [
-  // PlatformAuthController
+  // Internal Admin Authentication
   ["POST", "/api/v1/auth/platform/login"],
   ["POST", "/api/v1/auth/platform/refresh"],
   ["GET", "/api/v1/auth/platform/me"],
-  // PlatformAdminController
-  ["POST", "/api/v1/platform/admins"],
+  // Platform Admin Management (startup-seeded, read-only)
   ["GET", "/api/v1/platform/admins"],
-  ["PATCH", "/api/v1/platform/admins/{id}/deactivate"],
-  // PlatformCompanyController, PlatformModuleController
+  // Platform Administration — Companies, Modules & Audit
   ["POST", "/api/v1/platform/companies"],
   ["GET", "/api/v1/platform/companies"],
   ["GET", "/api/v1/platform/companies/{id}"],
@@ -24,7 +22,9 @@ const OFFICIAL: [string, string][] = [
   ["GET", "/api/v1/platform/companies/{id}/modules"],
   ["PUT", "/api/v1/platform/companies/{id}/modules"],
   ["GET", "/api/v1/platform/modules"],
-  // PlatformLookupAdminController
+  ["GET", "/api/v1/platform/audit"],
+  ["GET", "/api/v1/platform/audit/action-types"],
+  // Platform — Master Data Lookups
   ["GET", "/api/v1/platform/master-data/dosage-forms"],
   ["POST", "/api/v1/platform/master-data/dosage-forms"],
   ["PUT", "/api/v1/platform/master-data/dosage-forms/{code}"],
@@ -33,7 +33,7 @@ const OFFICIAL: [string, string][] = [
   ["POST", "/api/v1/platform/master-data/units"],
   ["PUT", "/api/v1/platform/master-data/units/{code}"],
   ["DELETE", "/api/v1/platform/master-data/units/{code}"],
-  // PlatformManufacturerAdminController
+  // Platform — Manufacturers
   ["GET", "/api/v1/platform/master-data/manufacturers"],
   ["GET", "/api/v1/platform/master-data/manufacturers/search"],
   ["GET", "/api/v1/platform/master-data/manufacturers/{id}"],
@@ -41,20 +41,21 @@ const OFFICIAL: [string, string][] = [
   ["PUT", "/api/v1/platform/master-data/manufacturers/{id}"],
   ["PATCH", "/api/v1/platform/master-data/manufacturers/{id}/status"],
   ["DELETE", "/api/v1/platform/master-data/manufacturers/{id}"],
-  // PlatformLabTestAdminController
+  // Platform — Lab Tests
   ["GET", "/api/v1/platform/master-data/lab-tests"],
   ["GET", "/api/v1/platform/master-data/lab-tests/{id}"],
   ["POST", "/api/v1/platform/master-data/lab-tests"],
   ["PUT", "/api/v1/platform/master-data/lab-tests/{id}"],
   ["PATCH", "/api/v1/platform/master-data/lab-tests/{id}/status"],
   ["DELETE", "/api/v1/platform/master-data/lab-tests/{id}"],
-  // PlatformBdGeographyController
+  // Platform — BD Geography
   ["GET", "/api/v1/platform/master-data/bd/divisions"],
   ["GET", "/api/v1/platform/master-data/bd/divisions/{divisionId}/districts"],
   ["GET", "/api/v1/platform/master-data/bd/divisions/{divisionId}/districts/{districtId}/cities"],
-  // PlatformNotificationController
+  // Notifications (Internal)
   ["POST", "/api/v1/platform/notifications"],
-  // PlatformDoctorOnboardingController & PlatformDoctorVerifyController
+  // Platform — Doctors, Onboarding & Verification
+  ["GET", "/api/v1/platform/doctors"],
   ["POST", "/api/v1/platform/doctors"],
   ["POST", "/api/v1/platform/doctors/{id}/chambers"],
   ["PATCH", "/api/v1/platform/doctors/{id}/verify"],
@@ -90,8 +91,8 @@ beforeAll(() => {
       path: new URL(String(input)).pathname,
       authorization: (init?.headers as Record<string, string> | undefined)?.Authorization,
     });
-      // A body every mapper accepts.
-      return new Response(JSON.stringify({ id: "1", doctorId: "d1", companyId: "9", code: "C1", name: "N", accessToken: "a.b.c" }), {
+    // A body every mapper accepts.
+    return new Response(JSON.stringify({ id: "1", doctorId: "d1", companyId: "9", code: "C1", name: "N", accessToken: "a.b.c" }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -102,6 +103,7 @@ describe("endpoint coverage", () => {
   it("uses exactly the official endpoints: nothing more, nothing less", async () => {
     const { authApi } = await import("@/features/auth/api");
     const { adminsApi } = await import("@/features/admins/api");
+    const { auditApi } = await import("@/features/audit/api");
     const { companiesApi } = await import("@/features/companies/api");
     const { emptyOnboarding } = await import("@/features/companies/schemas");
     const { modulesApi } = await import("@/features/modules/api");
@@ -125,8 +127,9 @@ describe("endpoint coverage", () => {
     await authApi.me();
 
     await adminsApi.list(list);
-    await adminsApi.create({ firstName: "A", lastName: "B", email: "a@b.c", password: "Password1", confirmPassword: "Password1" });
-    await adminsApi.deactivate("7");
+
+    await auditApi.actionTypes();
+    await auditApi.list({ sort: "createdAt:desc" }, 1, 20);
 
     await companiesApi.list(list);
     await companiesApi.create({ ...emptyOnboarding, companyName: "Co" });
@@ -155,6 +158,7 @@ describe("endpoint coverage", () => {
     await posEventsApi.list({ companyId: "9", status: ["FAILED"], eventType: ["CREATE_SELL"] }, 1, 25);
     await posEventsApi.get("e1", "9");
     await notificationsApi.broadcast({ title: "T", body: "M", severity: "INFO", actionUrl: "", companies: [{ id: "9", name: "Co" }] });
+    await doctorsApi.list({ page: 1, size: 10, verified: "all", active: "all" });
     await doctorsApi.create({ ...emptyDoctorRegister, fullName: "Dr. A", bmdcRegNo: "A-1", primarySpeciality: "Medicine", phone: "01711111111", password: "Password1" });
     await doctorsApi.verify("d1");
     await doctorsApi.createChamber("d1", { ...emptyChamberCreate, name: "Main Chamber" });

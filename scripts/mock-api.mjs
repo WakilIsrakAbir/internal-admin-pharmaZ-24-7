@@ -175,14 +175,18 @@ const doctors = Array.from({ length: 12 }, (_, i) => ({
   email: `doctor${i + 1}@clinic.example`,
   phone: `01711${String(100000 + i).slice(-6)}`,
   verified: i % 2 === 0,
-  active: true,
+  active: i !== 11,
   firstName: ["Ayesha", "Kamal", "Nadia", "Rashed", "Sharmin", "Tareq"][i % 6],
   lastName: ["Rahman", "Hossain", "Chowdhury", "Ahmed"][i % 4],
   bmdcRegNo: `A-${String(40000 + i * 113)}`,
   primarySpeciality: ["Medicine", "Paediatrics", "Cardiology"][i % 3],
   additionalSpecialities: [],
+  designation: ["Consultant", "Associate Professor", "Senior Registrar"][i % 3],
+  degrees: "MBBS, FCPS",
   attachedHospital: "Dhaka Medical Center",
   chambers: [],
+  createdAt: daysAgo(15 + i * 2),
+  updatedAt: daysAgo(i),
 }));
 const doctorResponse = (d) => ({
   accountId: d.accountId,
@@ -201,6 +205,82 @@ const doctorResponse = (d) => ({
   chambers: d.chambers.map((c) => ({ chamberId: c.id, name: c.name, address: c.address, consultationType: c.consultationType, practiceType: c.practiceType })),
   updatedAt: now(),
 });
+const doctorListResponse = (d) => ({
+  id: d.doctorId,
+  displayCode: d.displayCode,
+  fullName: d.fullName ?? `Dr. ${d.firstName} ${d.lastName}`,
+  bmdcRegNo: d.bmdcRegNo,
+  primarySpeciality: d.primarySpeciality,
+  additionalSpecialities: d.additionalSpecialities,
+  designation: d.designation ?? null,
+  formerPosition: null,
+  degrees: d.degrees ?? null,
+  qualifications: [],
+  attachedHospital: d.attachedHospital,
+  phone: d.phone,
+  email: d.email,
+  address: null,
+  gpsLat: null,
+  gpsLng: null,
+  notes: null,
+  verified: d.verified,
+  active: d.active,
+  experienceYears: 5,
+  feeFirstVisit: null,
+  feeSecondVisit: null,
+  feeReportView: null,
+  feeAfterOneMonth: null,
+  photoUrl: null,
+  createdBy: admins[0].id,
+  createdAt: d.createdAt ?? now(),
+  updatedAt: d.updatedAt ?? now(),
+  prescriptionsCount: 0,
+  lastVisitAt: null,
+});
+
+const AUDIT_ACTION_TYPES = [
+  { code: "COMPANY_CREATED", label: "Company created" },
+  { code: "COMPANY_UPDATED", label: "Company updated" },
+  { code: "COMPANY_ACTIVATED", label: "Company activated" },
+  { code: "COMPANY_DEACTIVATED", label: "Company deactivated" },
+  { code: "MODULES_UPDATED", label: "Modules updated" },
+];
+const auditLabel = (code) => AUDIT_ACTION_TYPES.find((t) => t.code === code)?.label ?? code;
+const auditLogs = companies.slice(0, 12).flatMap((c, i) => [
+  {
+    id: uuid(),
+    companyId: c.id,
+    actionType: "COMPANY_CREATED",
+    detail: `Onboarded ${c.name} (${c.tenantCode})`,
+    changes: [{ field: "name", before: null, after: c.name }, { field: "tenantCode", before: null, after: c.tenantCode }],
+    ipAddress: "103.145.22.10",
+    createdAt: c.createdAt,
+  },
+  ...(i % 2 === 0
+    ? [
+        {
+          id: uuid(),
+          companyId: c.id,
+          actionType: "MODULES_UPDATED",
+          detail: `Updated modules (${c.modules.slice(0, 3).join(", ")})`,
+          changes: [{ field: "modules", before: "POS, SALES", after: c.modules.join(", ") }],
+          ipAddress: "103.145.22.14",
+          createdAt: daysAgo(i + 1),
+        },
+      ]
+    : []),
+]);
+function recordAudit(companyId, actionType, detail, changes = []) {
+  auditLogs.unshift({
+    id: uuid(),
+    companyId,
+    actionType,
+    detail,
+    changes,
+    ipAddress: "127.0.0.1",
+    createdAt: now(),
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Tokens (fake JWTs: signature is not checked, `exp` is real)
@@ -271,27 +351,63 @@ route("POST", "/auth/platform/refresh", "none", ({ body }) => {
 });
 route("GET", "/auth/platform/me", "bearer", ({ admin }) => ok(publicAdmin(admin)));
 
-// PlatformAdminController
+// Platform Admin Management (read-only startup-seeded admins)
 route("GET", "/platform/admins", "bearer", () => wholeList([...admins].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(publicAdmin)));
-route("POST", "/platform/admins", "bearer", ({ body }) => {
-  const errors = [];
-  if (blank(body.email) || !/^\S+@\S+\.\S+$/.test(body.email)) errors.push(["email", "Email must be valid", body.email]);
-  if (blank(body.password) || String(body.password).length < 8) errors.push(["password", "Password must be 8–128 characters"]);
-  if (blank(body.firstName)) errors.push(["firstName", "First name is required"]);
-  if (blank(body.lastName)) errors.push(["lastName", "Last name is required"]);
-  if (errors.length) return invalid(errors);
-  if (admins.some((a) => a.isActive && a.email.toLowerCase() === body.email.toLowerCase())) {
-    return fail(409, "USER_ALREADY_EXISTS", "An active admin with that email already exists");
+
+// Platform Administration — Audit Log (Bearer JWT)
+route("GET", "/platform/audit/action-types", "bearer", () => ok(AUDIT_ACTION_TYPES));
+route("GET", "/platform/audit", "bearer", ({ query }) => {
+  const companyId = query.get("companyId")?.trim();
+  const actionType = query.get("actionType")?.trim();
+  const from = query.get("from")?.trim();
+  const to = query.get("to")?.trim();
+  const sort = query.get("sort")?.trim() || "createdAt:desc";
+  if (actionType && !AUDIT_ACTION_TYPES.some((t) => t.code === actionType)) {
+    return invalid([["actionType", "Unknown actionType code", actionType]]);
   }
-  const admin = { id: uuid(), email: body.email, password: body.password, firstName: body.firstName, lastName: body.lastName, isActive: true, createdAt: now() };
-  admins.push(admin);
-  return created(publicAdmin(admin), "Admin created");
-});
-route("PATCH", "/platform/admins/:id/deactivate", "bearer", ({ params }) => {
-  const admin = admins.find((a) => a.id === params.id);
-  if (!admin) return fail(404, "ADMIN_NOT_FOUND", "Admin not found");
-  admin.isActive = false;
-  return ok(null, "Admin deactivated");
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+  if (from && !DATE.test(from)) return invalid([["from", "Expected yyyy-MM-dd", from]]);
+  if (to && !DATE.test(to)) return invalid([["to", "Expected yyyy-MM-dd", to]]);
+  if (from && to && from > to) return invalid([["from", "from cannot be after to", from]]);
+  const [sortProp, sortDir] = sort.split(":");
+  if (!["createdAt", "companyName"].includes(sortProp) || !["asc", "desc"].includes(sortDir ?? "desc")) {
+    return invalid([["sort", "Invalid sort specification", sort]]);
+  }
+  const companyNameFor = (cid) => companies.find((c) => c.id === cid)?.name ?? "Unknown company";
+  const rows = auditLogs
+    .map((e) => ({
+      ...e,
+      companyName: companyNameFor(e.companyId),
+      actionLabel: auditLabel(e.actionType),
+    }))
+    .filter(
+      (e) =>
+        (!companyId || e.companyId === companyId) &&
+        (!actionType || e.actionType === actionType) &&
+        (!from || bdDate(e.createdAt) >= from) &&
+        (!to || bdDate(e.createdAt) <= to),
+    )
+    .sort((a, b) => {
+      if (sortProp === "companyName") {
+        const cmp = a.companyName.localeCompare(b.companyName);
+        if (cmp !== 0) return sortDir === "asc" ? cmp : -cmp;
+        return b.createdAt.localeCompare(a.createdAt);
+      }
+      const cmp = a.createdAt.localeCompare(b.createdAt);
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+  const limit = Math.max(1, Math.min(2000, Number(query.get("size") ?? 20)));
+  const pageNo = Math.max(0, Number(query.get("page") ?? 0));
+  return envelope(200, "OK", {
+    page: {
+      pageNo,
+      limit,
+      count: rows.length,
+      pageCount: Math.max(1, Math.ceil(rows.length / limit)),
+      data: rows.slice(pageNo * limit, pageNo * limit + limit),
+      summary: null,
+    },
+  });
 });
 
 // PlatformCompanyController + PlatformModuleController (Bearer JWT)
@@ -332,6 +448,7 @@ route("POST", "/platform/companies", "bearer", ({ body }) => {
     },
   };
   companies.push(company);
+  recordAudit(company.id, "COMPANY_CREATED", `Onboarded ${company.name} (${tenantCode})`, [{ field: "name", before: null, after: company.name }]);
   return created({
     createdBy: null, companyId: company.id, tenantCode, companyName: company.name, userId: uuid(), userName: body.userName,
     email: body.email ?? null, phone: body.phone, ...issueTokens(admins[0].id), modules: company.modules, superAdmin: company.superAdmin, createdAt: company.createdAt,
@@ -343,7 +460,11 @@ route("PATCH", "/platform/companies/status", "bearer", ({ body }) => {
   }
   const found = companies.filter((c) => body.ids.includes(c.id));
   if (found.length !== body.ids.length) return fail(404, "COMPANY_NOT_FOUND", "One or more companies were not found");
-  for (const c of found) c.isActive = body.active;
+  for (const c of found) {
+    const before = String(c.isActive);
+    c.isActive = body.active;
+    recordAudit(c.id, body.active ? "COMPANY_ACTIVATED" : "COMPANY_DEACTIVATED", `${body.active ? "Activated" : "Deactivated"} ${c.name}`, [{ field: "isActive", before, after: String(body.active) }]);
+  }
   return ok(null, `${found.length} company status updated`);
 });
 route("GET", "/platform/companies/:id", "bearer", ({ params }) => {
@@ -354,7 +475,9 @@ route("PUT", "/platform/companies/:id", "bearer", ({ params, body }) => {
   const c = companies.find((x) => x.id === params.id);
   if (!c) return fail(404, "COMPANY_NOT_FOUND", "Company not found");
   if (blank(body.name)) return invalid([["name", "Company name is required"]]);
+  const prevName = c.name;
   patch(c, body, ["name", "registrationNo", "taxIdentificationNo", "email", "phone"]);
+  recordAudit(c.id, "COMPANY_UPDATED", `Updated profile for ${c.name}`, prevName !== c.name ? [{ field: "name", before: prevName, after: c.name }] : []);
   return ok(companyResponse(c), "Company updated");
 });
 route("GET", "/platform/companies/:id/modules", "bearer", ({ params }) => {
@@ -368,8 +491,10 @@ route("PUT", "/platform/companies/:id/modules", "bearer", ({ params, body }) => 
   if (!Array.isArray(body.modules)) return invalid([["modules", "must not be null"]]);
   const unknown = body.modules.filter((k) => !modules.some((m) => m.key === k));
   if (unknown.length) return invalid([["modules", `Unknown module key(s): ${unknown.join(", ")}`]]);
+  const prev = c.modules.join(", ");
   c.modules = [...new Set(body.modules)];
   c.inactiveModules = c.inactiveModules.filter((k) => c.modules.includes(k));
+  recordAudit(c.id, "MODULES_UPDATED", `Updated modules for ${c.name}`, [{ field: "modules", before: prev, after: c.modules.join(", ") }]);
   return ok("Modules updated", "Modules updated");
 });
 
@@ -529,7 +654,29 @@ route("GET", "/platform/master-data/bd/divisions/:divisionId/districts/:district
   return district ? ok(cities.filter((c) => c.districtId === district.id)) : fail(404, "DISTRICT_NOT_FOUND", "District not found in this division");
 });
 
-// PlatformDoctorOnboardingController & PlatformDoctorVerifyController (Bearer)
+// Platform — Doctors, Onboarding & Verification (Bearer)
+route("GET", "/platform/doctors", "bearer", ({ query }) => {
+  const term = (query.get("search") ?? "").toLowerCase().trim();
+  const bmdcRegNo = (query.get("bmdcRegNo") ?? "").trim();
+  const specialisation = (query.get("specialisation") ?? "").trim();
+  const active = boolParam(query, "active");
+  const verified = boolParam(query, "verified");
+  const rows = doctors
+    .filter((d) => {
+      const name = d.fullName ?? `Dr. ${d.firstName} ${d.lastName}`;
+      if (term && !contains(name, term) && !contains(d.bmdcRegNo, term) && !contains(d.attachedHospital, term)) return false;
+      if (bmdcRegNo && d.bmdcRegNo !== bmdcRegNo) return false;
+      if (specialisation && d.primarySpeciality !== specialisation && !(d.additionalSpecialities ?? []).includes(specialisation)) {
+        return false;
+      }
+      if (active !== undefined && d.active !== active) return false;
+      if (verified !== undefined && d.verified !== verified) return false;
+      return true;
+    })
+    .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")))
+    .map(doctorListResponse);
+  return paged(rows, query);
+});
 route("POST", "/platform/doctors", "bearer", ({ body }) => {
   const errors = [];
   if (blank(body.fullName)) errors.push(["fullName", "Full name is required"]);
@@ -563,6 +710,8 @@ route("POST", "/platform/doctors", "bearer", ({ body }) => {
     verified: false,
     active: true,
     chambers: [],
+    createdAt: now(),
+    updatedAt: now(),
   };
   doctors.push(doctor);
   return created(

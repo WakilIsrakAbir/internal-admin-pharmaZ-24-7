@@ -231,7 +231,7 @@ export function ChamberForm({
               placeholder="1209"
             />
             <FieldSeparator className="md:col-span-6" />
-            <SubHeading hint="Optional: search a place, paste a Google Maps link, click the map, or enter coordinates.">
+            <SubHeading hint="Optional: paste a Google Maps link or enter coordinates directly.">
               Map location
             </SubHeading>
             <div className="md:col-span-6">
@@ -239,8 +239,8 @@ export function ChamberForm({
                 lat={lat}
                 lng={lng}
                 invalid={Boolean(latError || lngError)}
-                hint="Click the map or drag the pin to the chamber location."
-                searchAriaLabel="Search for the chamber location"
+                hint="Paste a Google Maps pin URL or enter latitude & longitude below."
+                searchAriaLabel="Paste Google Maps link or coordinates for the chamber"
                 onChange={(nextLat, nextLng) => {
                   const options = { shouldDirty: true, shouldTouch: true, shouldValidate: true };
                   setValue("gpsLat", nextLat, options);

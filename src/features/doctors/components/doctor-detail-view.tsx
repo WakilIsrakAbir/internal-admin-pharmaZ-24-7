@@ -13,25 +13,74 @@ import {
   ShieldOffIcon,
   StethoscopeIcon,
 } from "lucide-react";
-import { Copyable, DetailCard, Fact, Facts, mailLink } from "@/components/data-display/detail-card";
-import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
-import { EmptyState } from "@/components/feedback/empty-state";
-import { StatusBadge } from "@/components/feedback/status-badge";
-import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { Copyable, DetailCard, Fact, Facts } from "@/components/data-display/detail-card";
+import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
+import { EmptyState } from "@/components/feedback/empty-state";
+import { ErrorState } from "@/components/feedback/error-state";
+import { ActiveBadge, StatusBadge } from "@/components/feedback/status-badge";
+import { PageHeader } from "@/components/layout/page-header";
 import { formatBdDateTimeLong, formatDate, formatNumber, initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useDoctorsStore, type TrackedDoctor } from "../doctors-store";
-import { useUnverifyDoctor, useVerifyDoctor } from "../hooks";
-import { UUID_RE } from "../schemas";
+import { useDoctorById, useUnverifyDoctor, useVerifyDoctor } from "../hooks";
+import { UUID_RE, type DoctorProfile } from "../schemas";
 
 const BACK = { href: "/doctors", label: "Doctors" };
 
+const mailLink = (address?: string) =>
+  address ? (
+    <a href={`mailto:${address}`} className="text-primary hover:underline">
+      {address}
+    </a>
+  ) : undefined;
+
+function mergeDoctorData(
+  remote: DoctorProfile | null | undefined,
+  local: TrackedDoctor | undefined,
+): (TrackedDoctor & Partial<DoctorProfile>) | null {
+  if (!remote && !local) return null;
+  if (!remote) return local!;
+  return {
+    doctorId: remote.doctorId,
+    accountId: remote.accountId ?? local?.accountId,
+    displayCode: remote.displayCode ?? local?.displayCode,
+    fullName: remote.fullName || local?.fullName || "Doctor",
+    bmdcRegNo: remote.bmdcRegNo ?? local?.bmdcRegNo,
+    primarySpeciality: remote.primarySpeciality ?? local?.primarySpeciality,
+    additionalSpecialities:
+      remote.additionalSpecialities.length > 0 ? remote.additionalSpecialities : (local?.additionalSpecialities ?? []),
+    designation: remote.designation,
+    formerPosition: remote.formerPosition,
+    degrees: remote.degrees,
+    qualifications: remote.qualifications,
+    attachedHospital: remote.attachedHospital ?? local?.attachedHospital,
+    phone: remote.phone ?? local?.phone,
+    email: remote.email ?? local?.email,
+    address: remote.address,
+    notes: remote.notes,
+    photoUrl: remote.photoUrl ?? local?.photoUrl,
+    experienceYears: remote.experienceYears,
+    feeFirstVisit: remote.feeFirstVisit,
+    feeSecondVisit: remote.feeSecondVisit,
+    feeReportView: remote.feeReportView,
+    feeAfterOneMonth: remote.feeAfterOneMonth,
+    verified: remote.verified,
+    active: remote.active,
+    chambers: local?.chambers.length ? local.chambers : remote.chambers,
+    createdAt: remote.createdAt,
+    updatedAt: remote.updatedAt ?? local?.updatedAt ?? new Date().toISOString(),
+  };
+}
+
 export function DoctorDetailView() {
   const id = useSearchParams().get("id")?.trim() ?? "";
-  const doctor = useDoctorsStore((state) => state.doctors.find((d) => d.doctorId === id));
+  const local = useDoctorsStore((state) => state.doctors.find((d) => d.doctorId === id));
+  const remote = useDoctorById(id || null);
   const verifyDoctor = useVerifyDoctor();
 
   if (!id || !UUID_RE.test(id)) {
@@ -49,14 +98,38 @@ export function DoctorDetailView() {
     );
   }
 
-  if (!doctor) {
+  if (remote.isLoading && !local) {
+    return (
+      <>
+        <PageHeader back={BACK} title={<Skeleton className="h-7 w-64" />} meta={<Skeleton className="h-4 w-72" />} />
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <Skeleton className="h-72 rounded-xl" />
+          <Skeleton className="h-44 rounded-xl" />
+        </div>
+      </>
+    );
+  }
+
+  if (remote.isError && !local) {
+    return (
+      <>
+        <PageHeader back={BACK} title="Doctor" meta={<span className="font-mono">{id}</span>} />
+        <Card>
+          <ErrorState error={remote.error} onRetry={() => void remote.refetch()} />
+        </Card>
+      </>
+    );
+  }
+
+  const merged = mergeDoctorData(remote.data, local);
+  if (!merged) {
     return (
       <>
         <PageHeader back={BACK} title="Doctor" meta={<span className="font-mono">{id}</span>} />
         <EmptyState
           icon={StethoscopeIcon}
-          title="Doctor details aren't cached on this PC"
-          description="There is no server GET-doctor endpoint, so details appear after creating or verifying the doctor on this PC."
+          title="Doctor not found in the platform list"
+          description="Verify the UUID directly or return to the Doctors directory."
           action={
             <div className="flex flex-wrap items-center justify-center gap-2">
               <Button size="sm" disabled={verifyDoctor.isPending} onClick={() => void verifyDoctor.mutateAsync(id).catch(() => {})}>
@@ -76,10 +149,10 @@ export function DoctorDetailView() {
     );
   }
 
-  return <DoctorDetail doctor={doctor} />;
+  return <DoctorDetail doctor={merged} />;
 }
 
-function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
+function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor & Partial<DoctorProfile> }) {
   const verifyDoctor = useVerifyDoctor();
   const unverifyDoctor = useUnverifyDoctor();
   const [confirmUnverify, setConfirmUnverify] = useState(false);
@@ -106,7 +179,7 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
       title: "Independent chambers",
       detail:
         d.chambers.length > 0
-          ? `${d.chambers.length} chamber${d.chambers.length === 1 ? "" : "s"} created`
+          ? `${d.chambers.length} chamber${d.chambers.length === 1 ? "" : "s"} created in this session/PC`
           : d.verified
             ? "Ready to create an independent chamber"
             : "Requires BMDC verification first",
@@ -127,6 +200,7 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {d.fullName}
             <StatusBadge tone={d.verified ? "success" : "warning"}>{d.verified ? "Verified" : "Unverified"}</StatusBadge>
+            <ActiveBadge active={d.active} />
           </span>
         }
         meta={
@@ -138,16 +212,16 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
                 <span className="font-mono">{d.displayCode}</span>
               </>
             )}
-            {d.updatedAt && (
+            {(d.createdAt || d.updatedAt) && (
               <>
                 <span aria-hidden>·</span>
-                <span>Updated {formatDate(d.updatedAt)}</span>
+                <span>Updated {formatDate(d.updatedAt ?? d.createdAt)}</span>
               </>
             )}
           </>
         }
         actions={
-          d.verified ? (
+          d.verified && d.active ? (
             <>
               <Button asChild>
                 <Link href={`/doctors/chamber?id=${encodeURIComponent(d.doctorId)}`}>
@@ -165,6 +239,16 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
                 Withdraw verification
               </Button>
             </>
+          ) : d.verified ? (
+            <Button
+              variant="outline"
+              className="text-destructive hover:text-destructive"
+              disabled={busy}
+              onClick={() => setConfirmUnverify(true)}
+            >
+              <ShieldOffIcon data-icon="inline-start" />
+              Withdraw verification
+            </Button>
           ) : (
             <Button disabled={busy} onClick={() => void verifyDoctor.mutateAsync(d.doctorId).catch(() => {})}>
               {verifyDoctor.isPending ? <Spinner data-icon="inline-start" /> : <ShieldCheckIcon data-icon="inline-start" />}
@@ -176,17 +260,38 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-6">
-          <DetailCard icon={StethoscopeIcon} title="Doctor profile" description="Registry identity and portal contact.">
+          <DetailCard icon={StethoscopeIcon} title="Doctor profile" description="Platform doctor registry details.">
             <Facts>
               <Fact label="Full name">{d.fullName}</Fact>
               <Fact label="BMDC reg. no.">{d.bmdcRegNo && <span className="font-mono text-[13px]">{d.bmdcRegNo}</span>}</Fact>
               <Fact label="Primary speciality">{d.primarySpeciality}</Fact>
               <Fact label="Attached hospital">{d.attachedHospital}</Fact>
+              {d.designation && <Fact label="Designation">{d.designation}</Fact>}
+              {d.degrees && <Fact label="Degrees">{d.degrees}</Fact>}
+              {d.experienceYears !== undefined && (
+                <Fact label="Experience">{`${formatNumber(d.experienceYears)} years`}</Fact>
+              )}
+              {d.formerPosition && <Fact label="Former position">{d.formerPosition}</Fact>}
               <Fact label="Mobile">{d.phone && <span className="tabular-nums">{d.phone}</span>}</Fact>
               <Fact label="Email">{mailLink(d.email)}</Fact>
               <Fact label="Additional specialities" wide>
                 {d.additionalSpecialities.length > 0 ? d.additionalSpecialities.join(", ") : undefined}
               </Fact>
+              {d.qualifications && d.qualifications.length > 0 && (
+                <Fact label="Qualifications" wide>
+                  {d.qualifications.join(", ")}
+                </Fact>
+              )}
+              {d.address && (
+                <Fact label="Address" wide>
+                  {d.address}
+                </Fact>
+              )}
+              {d.notes && (
+                <Fact label="Notes" wide>
+                  {d.notes}
+                </Fact>
+              )}
               <Fact label="Doctor ID" wide>
                 <Copyable value={d.doctorId} label="doctor ID" />
               </Fact>
@@ -195,18 +300,25 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
                   <Copyable value={d.accountId} label="account ID" />
                 </Fact>
               )}
-              <Fact label="Last updated on this PC" wide>
-                {formatBdDateTimeLong(d.updatedAt)}
-              </Fact>
+              {(d.createdAt || d.updatedAt) && (
+                <Fact label="Registered / Updated" wide>
+                  {[
+                    d.createdAt ? `Created ${formatBdDateTimeLong(d.createdAt)}` : null,
+                    d.updatedAt ? `Updated ${formatBdDateTimeLong(d.updatedAt)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Fact>
+              )}
             </Facts>
           </DetailCard>
 
           <DetailCard
             icon={BuildingIcon}
             title="Independent chambers"
-            description="Chambers owned by this doctor."
+            description="Create independent practice chambers for this doctor (server does not expose a chamber list endpoint yet)."
             action={
-              d.verified && (
+              d.verified && d.active && (
                 <Button variant="outline" size="sm" asChild>
                   <Link href={`/doctors/chamber?id=${encodeURIComponent(d.doctorId)}`}>
                     <PlusIcon data-icon="inline-start" />
@@ -227,13 +339,17 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
                   Verify BMDC
                 </Button>
               </div>
+            ) : !d.active ? (
+              <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                This doctor account is inactive; independent chambers require an active verified doctor.
+              </div>
             ) : d.chambers.length === 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
                 <span>No chambers created on this PC yet.</span>
                 <Button variant="outline" size="sm" asChild>
                   <Link href={`/doctors/chamber?id=${encodeURIComponent(d.doctorId)}`}>
                     <PlusIcon data-icon="inline-start" />
-                    Create first chamber
+                    Create chamber
                   </Link>
                 </Button>
               </div>
@@ -338,6 +454,7 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor }) {
         title={`Withdraw BMDC verification for ${d.fullName}?`}
         description="The doctor will become unverified, hidden from booking eligibility, and blocked from new chamber creation until verified again."
         confirmLabel="Withdraw verification"
+        isPending={unverifyDoctor.isPending}
         onConfirm={async () => {
           await unverifyDoctor.mutateAsync(d.doctorId);
         }}

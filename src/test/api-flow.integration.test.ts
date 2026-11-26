@@ -65,7 +65,7 @@ afterAll(() => {
 });
 
 async function load() {
-  const [session, store, companies, modules, master, resources, geography, admins, posEvents, notifications, doctors] =
+  const [session, store, companies, modules, master, resources, geography, admins, audit, posEvents, notifications, doctors] =
     await Promise.all([
       import("@/features/auth/session"),
       import("@/features/auth/session-store"),
@@ -75,11 +75,12 @@ async function load() {
       import("@/features/master-data/resources"),
       import("@/features/geography/api"),
       import("@/features/admins/api"),
+      import("@/features/audit/api"),
       import("@/features/pos-events/api"),
       import("@/features/notifications/api"),
       import("@/features/doctors/api"),
     ]);
-  return { session, store, companies, modules, master, resources, geography, admins, posEvents, notifications, doctors };
+  return { session, store, companies, modules, master, resources, geography, admins, audit, posEvents, notifications, doctors };
 }
 
 describe("API flow against the mock server", () => {
@@ -205,10 +206,11 @@ describe("API flow against the mock server", () => {
   });
 
   it("surfaces validation errors from error.fields", async () => {
-    const { admins } = await load();
+    const { companies } = await load();
+    const { emptyOnboarding } = await import("@/features/companies/schemas");
     await expect(
-      admins.adminsApi.create({ firstName: "", lastName: "", email: "bad", password: "x", confirmPassword: "x" }),
-    ).rejects.toMatchObject({ status: 400, fieldErrors: { email: expect.any(String), firstName: expect.any(String) } });
+      companies.companiesApi.create({ ...emptyOnboarding, companyName: "", branchName: "", branchCode: "" }),
+    ).rejects.toMatchObject({ status: 400, fieldErrors: { companyName: expect.any(String), branchName: expect.any(String) } });
   });
 
   it("runs lookup CRUD by code, with status via PUT { isActive }", async () => {
@@ -291,14 +293,21 @@ describe("API flow against the mock server", () => {
     await master.masterDataApi.remove(labTests, test.id);
   });
 
-  it("creates and deactivates an admin", async () => {
+  it("lists startup-seeded platform admins (read-only)", async () => {
     const { admins } = await load();
-    await admins.adminsApi.create({ firstName: "New", lastName: "Admin", email: "new.admin@pharmaz247.local", password: "Password1", confirmPassword: "Password1" });
-    const list = await admins.adminsApi.list({ page: 1, size: 50, search: "new.admin", status: "all" });
-    expect(list.items[0]).toMatchObject({ name: "New Admin", active: true });
-    await admins.adminsApi.deactivate(list.items[0].id);
-    const after = await admins.adminsApi.list({ page: 1, size: 50, search: "new.admin", status: "all" });
-    expect(after.items[0].active).toBe(false);
+    const list = await admins.adminsApi.list({ page: 1, size: 50, search: "admin@pharmaz247.local", status: "active" });
+    expect(list.items[0]).toMatchObject({ email: "admin@pharmaz247.local", active: true });
+  });
+
+  it("lists platform audit action types and filters audit log entries", async () => {
+    const { audit } = await load();
+    const types = await audit.auditApi.actionTypes();
+    expect(types.some((t) => t.code === "COMPANY_CREATED")).toBe(true);
+
+    const createdOnly = await audit.auditApi.list({ actionType: "COMPANY_CREATED", sort: "createdAt:desc" }, 1, 20);
+    expect(createdOnly.items.length).toBeGreaterThan(0);
+    expect(createdOnly.items.every((e) => e.actionType === "COMPANY_CREATED")).toBe(true);
+    expect(createdOnly.items[0].changes.length).toBeGreaterThan(0);
   });
 
   it("lists POS events across companies, newest first, without payloads", async () => {
@@ -401,6 +410,9 @@ describe("API flow against the mock server", () => {
 
     const unverified = await doctors.doctorsApi.unverify(created.doctorId);
     expect(unverified.verified).toBe(false);
+
+    const listed = await doctors.doctorsApi.list({ page: 1, size: 25, search: "Farhana", verified: "unverified", active: "active" });
+    expect(listed.items.some((d) => d.doctorId === created.doctorId && d.bmdcRegNo === "A-99101")).toBe(true);
 
     await expect(doctors.doctorsApi.createChamber(created.doctorId, { ...chamberInput, name: "Second Chamber" })).rejects.toMatchObject({ status: 409 });
   });

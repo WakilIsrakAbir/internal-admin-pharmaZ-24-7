@@ -126,6 +126,12 @@ function CompanyDetail({ company: c }: { company: Company }) {
         }
         actions={
           <>
+            <Button variant="outline" asChild>
+              <Link href={`/audit-log?company=${encodeURIComponent(c.id)}&companyName=${encodeURIComponent(c.name)}`}>
+                <HistoryIcon data-icon="inline-start" />
+                Audit log
+              </Link>
+            </Button>
             <Button variant="outline" onClick={() => setEditing(true)}>
               <PencilIcon data-icon="inline-start" />
               Edit

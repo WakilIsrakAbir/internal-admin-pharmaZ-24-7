@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Least-privilege permissions for the main window. The HTTP allowlist lives in http-api.json, generated from NEXT_PUBLIC_API_BASE_URL by scripts/sync-http-scope.mjs.",
   "windows": ["main"],
-  "permissions": ["core:default", "store:default", "log:default"]
+  "permissions": ["core:default", "store:default", "log:default", "updater:default", "process:default"]
 }

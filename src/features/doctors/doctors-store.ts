@@ -21,6 +21,7 @@ export interface TrackedDoctor {
   bmdcRegNo?: string;
   primarySpeciality?: string;
   additionalSpecialities: string[];
+  qualifications?: string[];
   attachedHospital?: string;
   phone?: string;
   email?: string;

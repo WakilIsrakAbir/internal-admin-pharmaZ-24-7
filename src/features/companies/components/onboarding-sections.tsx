@@ -301,7 +301,7 @@ export function BranchFields({ form }: { form: Form }) {
       <TextField control={control} name="postalCode" label="Postal code" className="md:col-span-2" inputMode="numeric" placeholder="e.g. 1209" />
 
       <FieldSeparator className="md:col-span-6" />
-      <SubHeading hint="Search, paste a Google Maps link, click the map or type the coordinates.">
+      <SubHeading hint="Paste a Google Maps link or type the latitude & longitude coordinates directly.">
         <span className="inline-flex items-center gap-1">
           Map location <Required />
         </span>
@@ -311,8 +311,8 @@ export function BranchFields({ form }: { form: Form }) {
           lat={lat}
           lng={lng}
           invalid={Boolean(latError || lngError)}
-          hint="Click the map or drag the pin to the exact shop entrance."
-          searchAriaLabel="Search for the branch location"
+          hint="Paste a Google Maps pin URL or enter latitude & longitude below."
+          searchAriaLabel="Paste Google Maps link or coordinates for the branch"
           onChange={(nextLat, nextLng) => {
             const options = { shouldDirty: true, shouldTouch: true, shouldValidate: true };
             setValue("gpsLat", nextLat, options);

@@ -1,195 +1,217 @@
-# API usage audit
+# API Usage Guide & Audit
 
-Checked on 11 Nov 2026 against the backend's platform endpoint list (41 endpoints in 9 controllers) plus `GET /api/v1/platform/pos/offline-events`. The check covered three things: every HTTP call in `src/`, the built app in `out/`, and the Tauri network permissions.
+> Updated **26 Nov 2026** — organized part-by-part across the entire app so every endpoint, hook, API wrapper, and screen can be traced at a glance. Verified against `src/`, `out/`, Tauri CSP & HTTP capabilities, the live Internal Admin OpenAPI spec (`/api-docs/internal-admin`), and [`src/test/endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts).
 
-## Result
+---
 
-| | Count | Endpoints |
-|---|---|---|
-| Listed endpoints the app calls | **45** | All 41 original endpoints plus the 2 POS offline-event endpoints and `POST /platform/doctors` + `POST /platform/doctors/{id}/chambers` (with `PATCH /platform/doctors/{id}/verify` & `/unverify` now active) |
-| Listed endpoints the app does **not** call | **0** | None (`DEFERRED` is empty) |
-| PharmaZ247 endpoints **outside** the list | **1** | `GET /api/v1/platform/pos/offline-events/{id}` (included in `endpoint-coverage.test.ts`) |
-| Calls outside the PharmaZ247 API | **2 hosts** | OpenStreetMap map tiles and Nominatim place search, used only by the onboarding / chamber maps |
+## At a Glance
 
-### 1. PharmaZ247 endpoint outside the list
+| Metric | Count | Details |
+|---|---:|---|
+| Official Swagger endpoints used | **46** | 100% of `/api-docs/internal-admin`; enforced by [`endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) |
+| Deferred / unused backend endpoints | **0** | `DEFERRED = []` — every Internal Admin endpoint is wired up |
+| Calls outside Swagger list | **0** | Deprecated admin write routes and external OpenStreetMap APIs removed |
+| External network hosts | **0** | Strictly `'self'` + configured PharmaZ247 backend API host |
 
-`GET /api/v1/platform/pos/offline-events/{id}` is called when an admin clicks a POS event row or its **Show JSON** button. The list endpoint leaves out each event's raw `payload`, so this call fetches one event with its payload. It appears in the backend's OpenAPI spec (*Platform — POS Offline Events*), but not in the endpoint list.
+### Quick Index by App Part
 
-| Step | Where |
-|---|---|
-| Path constant | [`endpoints.ts:72`](../src/lib/http/endpoints.ts#L72) `posEvents.item` |
-| API function | [`pos-events/api.ts:48`](../src/features/pos-events/api.ts#L48) `posEventsApi.get` |
-| Hook | [`pos-events/hooks.ts:21`](../src/features/pos-events/hooks.ts#L21) `usePosEvent` |
-| Screen | [`event-detail-dialog.tsx:42`](../src/features/pos-events/components/event-detail-dialog.tsx#L42) (POS Events → event dialog) |
+| Part | App Section (Sidebar / Flow) | Route(s) | OpenAPI Group | Endpoints | Auth |
+|---|---|---|---:|---:|---|
+| [Part 1](#part-1--authentication) | Login & Session Lifecycle | `/login` (global bootstrap) | `Internal Admin Authentication` | 3 | None (`login`/`refresh`), Bearer JWT (`/me`) |
+| [Part 2](#part-2--administration-platform-admins) | Administration → Platform Admins | `/admins`, `/overview` | `Platform Admin Management` | 1 | Bearer JWT (read-only) |
+| [Part 3](#part-3--administration-audit-log) | Administration → Audit Log | `/audit-log` (+ company detail link) | `Platform Administration` | 2 | Bearer JWT |
+| [Part 4](#part-4--tenants-companies--modules) | Tenants → Companies & Modules | `/companies`, `/companies/new`, `/companies/detail`, `/overview` | `Platform Administration` | 8 | Bearer JWT |
+| [Part 5](#part-5--tenants--operations-doctors-verification--chambers) | Tenants → Doctors & Operations → Doctor Verification | `/doctors`, `/doctors/new`, `/doctors/detail`, `/doctors/chamber`, `/doctor-verification` | `Platform — Doctors`, `Onboarding`, `Verification` | 5 | Bearer JWT (`multipart/form-data` on create) |
+| [Part 6](#part-6--master-data-dosage-forms--units) | Master Data → Dosage Forms & Units | `/master-data/dosage-forms`, `/master-data/units` | `Platform — Master Data Lookups` | 8 | Bearer JWT |
+| [Part 7](#part-7--master-data-manufacturers) | Master Data → Manufacturers | `/master-data/manufacturers` | `Platform — Manufacturers` | 7 | Bearer JWT |
+| [Part 8](#part-8--master-data-lab-tests) | Master Data → Lab Tests | `/master-data/lab-tests` | `Platform — Lab Tests` | 6 | Bearer JWT |
+| [Part 9](#part-9--master-data-bd-geography) | Master Data → BD Geography | `/master-data/geography` (+ onboarding & detail cards) | `Platform — BD Geography` | 3 | Bearer JWT |
+| [Part 10](#part-10--operations-pos-offline-events) | Operations → POS Events | `/pos-events` | `Platform — POS Offline Events` | 2 | Bearer JWT |
+| [Part 11](#part-11--operations-notifications) | Operations → Notifications | `/notifications` | `Notifications (Internal)` | 1 | Bearer JWT |
+| [Part 12](#part-12--offline-helpers--tauri-sandbox) | Coordinates, Fonts & Build Security | Onboarding / Chamber forms, CSP & HTTP scope | Local only | — | None |
 
-### 2. Calls outside the PharmaZ247 API (onboarding map only)
+> **Sidebar item marked `Soon` (no dedicated backend management API):**
+> - **Tenants → Module Catalog** (`/modules`, [`navigation.ts:69`](../src/config/navigation.ts#L69)) — placeholder page only; the live read-only `GET /platform/modules` catalog is used inside Company onboarding, Company detail switches, and Overview.
 
-| Host | What | Where | When |
-|---|---|---|---|
-| `https://tile.openstreetmap.org` | Map images (`{z}/{x}/{y}.png`), loaded by Leaflet | [`location-picker.tsx:14`](../src/features/companies/components/location-picker.tsx#L14) | While the Main branch map is on screen (Onboard a company) |
-| `https://nominatim.openstreetmap.org/search` | Place search, Bangladesh only | [`place-search.ts:16-21`](../src/lib/geo/place-search.ts#L16-L21), called from [`location-picker.tsx:119`](../src/features/companies/components/location-picker.tsx#L119) | Only when the admin presses Enter or **Search** in the map's search box |
+---
 
-The release CSP in [`tauri.conf.json`](../src-tauri/tauri.conf.json) allows exactly these two hosts besides the app itself. All PharmaZ247 calls go through the Tauri HTTP plugin, which may reach only `https://api-dev.pharmaz247.com/*` ([`capabilities/http-api.json`](../src-tauri/capabilities/http-api.json), generated by `scripts/sync-http-scope.mjs`).
+## How Every Backend Call Flows
 
-### Checked and not a network call
-
-- **Google Maps links** pasted into the map search are read locally ([`coordinates.ts`](../src/lib/geo/coordinates.ts)); nothing is requested from Google.
-- **Fonts (Geist)**: `next/font` downloads them at build time and ships them inside the app (`out/_next/static/media`, 11 files). The built app has no `fonts.googleapis.com` or `fonts.gstatic.com` reference.
-- **OpenStreetMap copyright link** in the map corner is a plain link; nothing is fetched unless it is clicked.
-- **`http://localhost:4010`** in [`env.ts:14`](../src/config/env.ts#L14) is the local mock API, the fallback only when `NEXT_PUBLIC_API_BASE_URL` is unset (development and tests). The installer is built with `https://api-dev.pharmaz247.com`.
-
-## How every PharmaZ247 call is made
-
-```
-screen / component  →  hook (TanStack Query)  →  features/<area>/api.ts  →  http client  →  path from endpoints.ts
+```text
+Screen / Component ─▶ Hook (TanStack Query) ─▶ features/<area>/api.ts ─▶ http client ─▶ transport (Tauri HTTP) ─▶ endpoints.ts
 ```
 
-- Every path comes from [`src/lib/http/endpoints.ts`](../src/lib/http/endpoints.ts); no other file builds an API path.
-- The client is [`src/lib/http/client.ts`](../src/lib/http/client.ts). It adds `Authorization: Bearer <JWT>` to all authenticated requests and refreshes the token on a 401. Inside the desktop app, [`transport.ts`](../src/lib/http/transport.ts) sends requests through the Tauri HTTP plugin.
-- **Guard:** [`src/test/endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) calls every API function and records the method and path actually sent. It fails if the app calls anything outside its list, or leaves a listed endpoint unused (except the two doctor endpoints, kept in `DEFERRED`). It passes as of this audit. Its list also includes `GET /pos/offline-events/{id}`.
+1. **Single source of paths:** Every PharmaZ247 route constant lives in [`src/lib/http/endpoints.ts`](../src/lib/http/endpoints.ts); all paths below start with `/api/v1`.
+2. **Auth & multipart client:** [`src/lib/http/client.ts`](../src/lib/http/client.ts) injects `Authorization: Bearer <platform JWT>` on all authenticated calls, supports JSON & `FormData` (`multipart/form-data`), and triggers a single-flight token refresh ([`refreshAccessToken`](../src/lib/http/client.ts#L46) at [`client.ts:143`](../src/lib/http/client.ts#L143)) on `401`.
+3. **Desktop transport sandbox:** In Tauri release builds, [`src/lib/http/transport.ts`](../src/lib/http/transport.ts#L14-L15) routes requests through `@tauri-apps/plugin-http`, scoped strictly to `https://api-dev.pharmaz247.com/*` in [`src-tauri/capabilities/http-api.json`](../src-tauri/capabilities/http-api.json). Release CSP in [`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json#L27-L34) allows no third-party network hosts.
+4. **Automated coverage guard:** [`src/test/endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) calls every API function and verifies exact 1:1 coverage of all **46** Internal Admin endpoints (`0` extra, `0` unused).
 
-## Endpoint → code
+---
 
-Paths below start with `/api/v1`. The *Path* column links to the constant in `endpoints.ts`, the *API function* column to the line that sends the request.
+## Part 1 — Authentication
 
-### Platform auth (PlatformAuthController)
+**Tag:** `Internal Admin Authentication` (3 endpoints)
 
-| Method | Path | API function | Called from | Screen |
+| Method | Path | API Function | Caller / Lifecycle | Where Used |
 |---|---|---|---|---|
-| POST | [`/auth/platform/login`](../src/lib/http/endpoints.ts#L17) | [`auth/api.ts:13`](../src/features/auth/api.ts#L13) `authApi.login` | [`session.ts:34`](../src/features/auth/session.ts#L34) `signIn` | Login ([`login-form.tsx:43`](../src/features/auth/components/login-form.tsx#L43)) |
-| POST | [`/auth/platform/refresh`](../src/lib/http/endpoints.ts#L18) | [`auth/api.ts:20`](../src/features/auth/api.ts#L20) `authApi.refresh` | [`session.ts:51`](../src/features/auth/session.ts#L51) `refreshSession`, [`session.ts:71`](../src/features/auth/session.ts#L71) `bootstrapSession` | Automatic: on app start ([`session-bootstrap.tsx:17`](../src/features/auth/components/session-bootstrap.tsx#L17)) and when any call gets a 401 ([`client.ts:164`](../src/lib/http/client.ts#L164)) |
-| GET | [`/auth/platform/me`](../src/lib/http/endpoints.ts#L19) | [`auth/api.ts:26`](../src/features/auth/api.ts#L26) `authApi.me` | [`session.ts:34`](../src/features/auth/session.ts#L34) `signIn`, [`session.ts:71`](../src/features/auth/session.ts#L71) `bootstrapSession` | After sign-in and on app start (name, roles) |
+| `POST` | [`/auth/platform/login`](../src/lib/http/endpoints.ts#L15) | [`auth/api.ts:13`](../src/features/auth/api.ts#L13) `authApi.login` (`auth: "none"`) | [`session.ts:36`](../src/features/auth/session.ts#L36) `signIn` | Login screen ([`login-form.tsx:43`](../src/features/auth/components/login-form.tsx#L43)) |
+| `POST` | [`/auth/platform/refresh`](../src/lib/http/endpoints.ts#L16) | [`auth/api.ts:20`](../src/features/auth/api.ts#L20) `authApi.refresh` (`auth: "none"`) | [`session.ts:55`](../src/features/auth/session.ts#L55) `refreshSession`, [`session.ts:89`](../src/features/auth/session.ts#L89) `bootstrapSession` | Startup restore ([`session-bootstrap.tsx:17`](../src/features/auth/components/session-bootstrap.tsx#L17)), timer (`#L23`), and `401` retry ([`client.ts:143`](../src/lib/http/client.ts#L143)) |
+| `GET` | [`/auth/platform/me`](../src/lib/http/endpoints.ts#L17) | [`auth/api.ts:26`](../src/features/auth/api.ts#L26) `authApi.me` | [`session.ts:41`](../src/features/auth/session.ts#L41) `signIn`, [`session.ts:92`](../src/features/auth/session.ts#L92) `bootstrapSession` | Loads signed-in admin profile after login/startup |
 
-### Platform admins (PlatformAdminController)
+---
 
-| Method | Path | API function | Hook | Screen |
+## Part 2 — Administration: Platform Admins
+
+**Tag:** `Platform Admin Management` (1 endpoint — startup-seeded admins, read-only per live OpenAPI spec)  
+**Route:** `/admins` (`Administration → Platform Admins`)
+
+| Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| POST | [`/platform/admins`](../src/lib/http/endpoints.ts#L24) | [`admins/api.ts:22`](../src/features/admins/api.ts#L22) `adminsApi.create` | [`admins/hooks.ts:21`](../src/features/admins/hooks.ts#L21) | Platform Admins → Add admin ([`create-admin-dialog.tsx:26`](../src/features/admins/components/create-admin-dialog.tsx#L26)) |
-| GET | [`/platform/admins`](../src/lib/http/endpoints.ts#L24) | [`admins/api.ts:12`](../src/features/admins/api.ts#L12) `adminsApi.list` | [`admins/hooks.ts:13`](../src/features/admins/hooks.ts#L13) | Platform Admins ([`admins-view.tsx:33`](../src/features/admins/components/admins-view.tsx#L33)), Overview ([`overview-view.tsx:83`](../src/features/overview/components/overview-view.tsx#L83)) |
-| PATCH | [`/platform/admins/{id}/deactivate`](../src/lib/http/endpoints.ts#L25) | [`admins/api.ts:27`](../src/features/admins/api.ts#L27) `adminsApi.deactivate` | [`admins/hooks.ts:32`](../src/features/admins/hooks.ts#L32) | Platform Admins → row menu → Deactivate ([`admins-view.tsx:34`](../src/features/admins/components/admins-view.tsx#L34)) |
+| `GET` | [`/platform/admins`](../src/lib/http/endpoints.ts#L22) | [`admins/api.ts:11`](../src/features/admins/api.ts#L11) `adminsApi.list` | [`admins/hooks.ts:8`](../src/features/admins/hooks.ts#L8) `useAdmins` | Platform Admins table ([`admins-view.tsx:23`](../src/features/admins/components/admins-view.tsx#L23)), Overview active admin count ([`overview-view.tsx:88`](../src/features/overview/components/overview-view.tsx#L88)) |
 
-### Companies and onboarding (PlatformCompanyController, PlatformModuleController)
+---
 
-All of these send `Authorization: Bearer <platform JWT>`.
+## Part 3 — Administration: Audit Log
 
-| Method | Path | API function | Hook | Screen |
+**Tag:** `Platform Administration` (2 endpoints)  
+**Route:** `/audit-log` (`Administration → Audit Log`, plus direct link from Company detail pages)  
+**Purpose:** Inspect immutable admin actions across tenant companies (`COMPANY_CREATED`, `COMPANY_UPDATED`, `COMPANY_ACTIVATED`, `COMPANY_DEACTIVATED`, `MODULES_UPDATED`) with company, action-type, and Asia/Dhaka date range filtering plus field-level `before → after` diffs.
+
+| Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| POST | [`/platform/companies`](../src/lib/http/endpoints.ts#L30) | [`companies/api.ts:60`](../src/features/companies/api.ts#L60) `companiesApi.create` | [`companies/hooks.ts:38`](../src/features/companies/hooks.ts#L38) `useCreateCompany` | Onboard a company ([`onboard-company-view.tsx:80`](../src/features/companies/components/onboard-company-view.tsx#L80)) |
-| GET | [`/platform/companies`](../src/lib/http/endpoints.ts#L30) | [`companies/api.ts:30`](../src/features/companies/api.ts#L30) `companiesApi.list` | [`companies/hooks.ts:13`](../src/features/companies/hooks.ts#L13) `useCompanies` | Companies ([`companies-list-view.tsx:35`](../src/features/companies/components/companies-list-view.tsx#L35)), Overview ([`overview-view.tsx:80-82`](../src/features/overview/components/overview-view.tsx#L80-L82)), POS Events company filter ([`company-select.tsx:38`](../src/features/companies/components/company-select.tsx#L38)), Notifications company picker ([`company-picker.tsx:31`](../src/features/companies/components/company-picker.tsx#L31)) |
-| GET | [`/platform/companies/{id}`](../src/lib/http/endpoints.ts#L31) | [`companies/api.ts:43`](../src/features/companies/api.ts#L43) `companiesApi.get` | [`companies/hooks.ts:22`](../src/features/companies/hooks.ts#L22) `useCompany` | Company page ([`company-detail-view.tsx:43`](../src/features/companies/components/company-detail-view.tsx#L43)) |
-| PUT | [`/platform/companies/{id}`](../src/lib/http/endpoints.ts#L31) | [`companies/api.ts:71`](../src/features/companies/api.ts#L71) `companiesApi.update` | [`companies/hooks.ts:53`](../src/features/companies/hooks.ts#L53) `useUpdateCompany` | Company page → Edit ([`company-edit-sheet.tsx:30`](../src/features/companies/components/company-edit-sheet.tsx#L30)) |
-| PATCH | [`/platform/companies/status`](../src/lib/http/endpoints.ts#L32) | [`companies/api.ts:76`](../src/features/companies/api.ts#L76) `companiesApi.setStatus` | [`companies/hooks.ts:65`](../src/features/companies/hooks.ts#L65) `useSetCompanyStatus` | Activate/Deactivate dialog ([`company-status-dialog.tsx:25`](../src/features/companies/components/company-status-dialog.tsx#L25)), opened from the Companies list (row menu and bulk) and the company page (header button and Tenant status switch) |
-| GET | [`/platform/companies/{id}/modules`](../src/lib/http/endpoints.ts#L33) | [`companies/api.ts:81`](../src/features/companies/api.ts#L81) `companiesApi.modules` | [`companies/hooks.ts:30`](../src/features/companies/hooks.ts#L30) `useCompanyModules` | Company page → Module subscriptions ([`company-module-switches.tsx:21`](../src/features/companies/components/company-module-switches.tsx#L21)) |
-| PUT | [`/platform/companies/{id}/modules`](../src/lib/http/endpoints.ts#L33) | [`companies/api.ts:86`](../src/features/companies/api.ts#L86) `companiesApi.updateModules` | [`companies/hooks.ts:82`](../src/features/companies/hooks.ts#L82) `useSwitchCompanyModule` | Company page → a module switch ([`company-module-switches.tsx:22`](../src/features/companies/components/company-module-switches.tsx#L22)) |
-| GET | [`/platform/modules`](../src/lib/http/endpoints.ts#L38) | [`modules/api.ts:10`](../src/features/modules/api.ts#L10) `modulesApi.catalog` | [`modules/hooks.ts:10`](../src/features/modules/hooks.ts#L10) `useModuleCatalog` | Onboarding modules ([`onboarding-sections.tsx:344`](../src/features/companies/components/onboarding-sections.tsx#L344), [`onboard-company-view.tsx:81`](../src/features/companies/components/onboard-company-view.tsx#L81)), company page module switches ([`company-module-switches.tsx:20`](../src/features/companies/components/company-module-switches.tsx#L20)), Overview ([`overview-view.tsx:84`](../src/features/overview/components/overview-view.tsx#L84)) |
+| `GET` | [`/platform/audit`](../src/lib/http/endpoints.ts#L39) | [`audit/api.ts:16`](../src/features/audit/api.ts#L16) `auditApi.list` | [`audit/hooks.ts:16`](../src/features/audit/hooks.ts#L16) `useAuditLogs` | Audit Log table & change diff modal ([`audit-log-view.tsx:29`](../src/features/audit/components/audit-log-view.tsx#L29)) |
+| `GET` | [`/platform/audit/action-types`](../src/lib/http/endpoints.ts#L40) | [`audit/api.ts:34`](../src/features/audit/api.ts#L34) `auditApi.actionTypes` | [`audit/hooks.ts:8`](../src/features/audit/hooks.ts#L8) `useAuditActionTypes` | Action type filter dropdown ([`audit-log-view.tsx:30`](../src/features/audit/components/audit-log-view.tsx#L30)) |
 
-### Master data: dosage forms and units (PlatformLookupAdminController)
+---
 
-Both screens share one view; the resource config gives the path ([`resources.ts:20`](../src/features/master-data/resources.ts#L20) dosage forms, [`resources.ts:49`](../src/features/master-data/resources.ts#L49) units). `GET …/{code}` is never called for these two (`supportsDetail: false`).
+## Part 4 — Tenants: Companies & Modules
 
-| Method | Path | API function | Hook | Screen |
+**Tag:** `Platform Administration` (8 endpoints)  
+**Routes:** `/companies`, `/companies/new`, `/companies/detail` (`Tenants → Companies`)
+
+| Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| GET | [`/platform/master-data/dosage-forms`](../src/lib/http/endpoints.ts#L47), [`/units`](../src/lib/http/endpoints.ts#L48) | [`master-data/api.ts:17`](../src/features/master-data/api.ts#L17) `masterDataApi.list` | [`master-data/hooks.ts:16`](../src/features/master-data/hooks.ts#L16) `useMasterList` | Dosage Forms / Units list ([`master-data-view.tsx:44`](../src/features/master-data/components/master-data-view.tsx#L44)) |
-| POST | same | [`master-data/api.ts:45`](../src/features/master-data/api.ts#L45) `masterDataApi.create` | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Add dosage form / unit ([`master-item-sheet.tsx:72`](../src/features/master-data/components/master-item-sheet.tsx#L72)) |
-| PUT | [`…/{code}`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:50`](../src/features/master-data/api.ts#L50) `masterDataApi.update`; [`master-data/api.ts:56`](../src/features/master-data/api.ts#L56) `masterDataApi.setStatus` (`{ isActive }`) | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48), [`hooks.ts:58`](../src/features/master-data/hooks.ts#L58) | Edit sheet ([`master-item-sheet.tsx:72`](../src/features/master-data/components/master-item-sheet.tsx#L72)); Active switch in the list ([`master-data-view.tsx:45`](../src/features/master-data/components/master-data-view.tsx#L45)) |
-| DELETE | [`…/{code}`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:64`](../src/features/master-data/api.ts#L64) `masterDataApi.remove` | [`master-data/hooks.ts:77`](../src/features/master-data/hooks.ts#L77) | Row menu → Delete ([`master-data-view.tsx:45`](../src/features/master-data/components/master-data-view.tsx#L45)) |
+| `GET` | [`/platform/companies`](../src/lib/http/endpoints.ts#L27) | [`companies/api.ts:28`](../src/features/companies/api.ts#L28) `companiesApi.list` | [`companies/hooks.ts:10`](../src/features/companies/hooks.ts#L10) `useCompanies` | Companies list ([`companies-list-view.tsx:35`](../src/features/companies/components/companies-list-view.tsx#L35)), Overview ([`overview-view.tsx:85-87`](../src/features/overview/components/overview-view.tsx#L85-L87)), POS Events company filter ([`company-select.tsx:34`](../src/features/companies/components/company-select.tsx#L34)), Notifications & Audit filters (`company-picker.tsx`, `company-select.tsx`) |
+| `POST` | [`/platform/companies`](../src/lib/http/endpoints.ts#L27) | [`companies/api.ts:48`](../src/features/companies/api.ts#L48) `companiesApi.create` | [`companies/hooks.ts:35`](../src/features/companies/hooks.ts#L35) `useCreateCompany` | Onboard a company ([`onboard-company-view.tsx:72`](../src/features/companies/components/onboard-company-view.tsx#L72)) |
+| `GET` | [`/platform/companies/{id}`](../src/lib/http/endpoints.ts#L28) | [`companies/api.ts:40`](../src/features/companies/api.ts#L40) `companiesApi.get` | [`companies/hooks.ts:19`](../src/features/companies/hooks.ts#L19) `useCompany` | Company detail ([`company-detail-view.tsx:43`](../src/features/companies/components/company-detail-view.tsx#L43)) |
+| `PUT` | [`/platform/companies/{id}`](../src/lib/http/endpoints.ts#L28) | [`companies/api.ts:59`](../src/features/companies/api.ts#L59) `companiesApi.update` | [`companies/hooks.ts:49`](../src/features/companies/hooks.ts#L49) `useUpdateCompany` | Company detail → Edit (`company-edit-sheet.tsx:30`) |
+| `PATCH` | [`/platform/companies/status`](../src/lib/http/endpoints.ts#L29) | [`companies/api.ts:64`](../src/features/companies/api.ts#L64) `companiesApi.setStatus` | [`companies/hooks.ts:61`](../src/features/companies/hooks.ts#L61) `useSetCompanyStatus` | Activate / Deactivate dialog ([`company-status-dialog.tsx:25`](../src/features/companies/components/company-status-dialog.tsx#L25)) |
+| `GET` | [`/platform/companies/{id}/modules`](../src/lib/http/endpoints.ts#L30) | [`companies/api.ts:69`](../src/features/companies/api.ts#L69) `companiesApi.modules` | [`companies/hooks.ts:27`](../src/features/companies/hooks.ts#L27) `useCompanyModules` | Company detail → Module subscriptions ([`company-module-switches.tsx:21`](../src/features/companies/components/company-module-switches.tsx#L21)) |
+| `PUT` | [`/platform/companies/{id}/modules`](../src/lib/http/endpoints.ts#L30) | [`companies/api.ts:74`](../src/features/companies/api.ts#L74) `companiesApi.updateModules` | [`companies/hooks.ts:78`](../src/features/companies/hooks.ts#L78) `useSwitchCompanyModule` | Company detail → module toggle ([`company-module-switches.tsx:22`](../src/features/companies/components/company-module-switches.tsx#L22)) |
+| `GET` | [`/platform/modules`](../src/lib/http/endpoints.ts#L34) | [`modules/api.ts:10`](../src/features/modules/api.ts#L10) `modulesApi.catalog` | [`modules/hooks.ts:7`](../src/features/modules/hooks.ts#L7) `useModuleCatalog` | Onboarding modules ([`onboarding-sections.tsx:343`](../src/features/companies/components/onboarding-sections.tsx#L343), [`onboard-company-view.tsx:73`](../src/features/companies/components/onboard-company-view.tsx#L73)), Module switches ([`company-module-switches.tsx:20`](../src/features/companies/components/company-module-switches.tsx#L20)), Overview ([`overview-view.tsx:89`](../src/features/overview/components/overview-view.tsx#L89)) |
 
-### Master data: manufacturers (PlatformManufacturerAdminController)
+---
 
-Path: [`resources.ts:96`](../src/features/master-data/resources.ts#L96); search path: [`resources.ts:100`](../src/features/master-data/resources.ts#L100).
+## Part 5 — Tenants & Operations: Doctors, Verification & Chambers
 
-| Method | Path | API function | Hook | Screen |
+**Tags:** `Platform — Doctors`, `Platform — Doctor Onboarding`, `Platform — Doctor Verification` (5 endpoints)  
+**Routes:** `/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`, `/doctor-verification`  
+**Purpose:** Live server directory of platform doctors, BMDC verification queue (`Operations → Doctor Verification`), doctor account onboarding (`multipart/form-data` with JSON `doctor` part + optional `photo`), BMDC verification/withdrawal, and independent chamber creation (verified, active doctors only). Note that locally created chambers are still merged from [`doctors-store.ts`](../src/features/doctors/doctors-store.ts) because no `GET /platform/doctors/{id}/chambers` endpoint exists in Swagger.
+
+| Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| GET | [`/platform/master-data/manufacturers`](../src/lib/http/endpoints.ts#L49) | [`master-data/api.ts:17`](../src/features/master-data/api.ts#L17) `masterDataApi.list` | [`master-data/hooks.ts:16`](../src/features/master-data/hooks.ts#L16) | Manufacturers list ([`master-data-view.tsx:44`](../src/features/master-data/components/master-data-view.tsx#L44)) |
-| GET | [`…/manufacturers/search`](../src/lib/http/endpoints.ts#L50) | [`master-data/api.ts:36`](../src/features/master-data/api.ts#L36) `masterDataApi.typeahead` | [`master-data/hooks.ts:35`](../src/features/master-data/hooks.ts#L35) | Quick find box ([`master-quick-find.tsx:24`](../src/features/master-data/components/master-quick-find.tsx#L24)) |
-| GET | [`…/manufacturers/{id}`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:28`](../src/features/master-data/api.ts#L28) `masterDataApi.get` | [`master-data/hooks.ts:26`](../src/features/master-data/hooks.ts#L26) `useMasterDetail` | Edit sheet loads the full record ([`master-item-sheet.tsx:51`](../src/features/master-data/components/master-item-sheet.tsx#L51)) |
-| POST | [`/platform/master-data/manufacturers`](../src/lib/http/endpoints.ts#L49) | [`master-data/api.ts:45`](../src/features/master-data/api.ts#L45) `masterDataApi.create` | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Add manufacturer ([`master-item-sheet.tsx:72`](../src/features/master-data/components/master-item-sheet.tsx#L72)) |
-| PUT | [`…/manufacturers/{id}`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:50`](../src/features/master-data/api.ts#L50) `masterDataApi.update` | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Edit sheet ([`master-item-sheet.tsx:72`](../src/features/master-data/components/master-item-sheet.tsx#L72)) |
-| PATCH | [`…/manufacturers/{id}/status`](../src/lib/http/endpoints.ts#L55) | [`master-data/api.ts:58`](../src/features/master-data/api.ts#L58) `masterDataApi.setStatus` | [`master-data/hooks.ts:58`](../src/features/master-data/hooks.ts#L58) | Active switch in the list ([`master-data-view.tsx:45`](../src/features/master-data/components/master-data-view.tsx#L45)) |
-| DELETE | [`…/manufacturers/{id}`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:64`](../src/features/master-data/api.ts#L64) `masterDataApi.remove` | [`master-data/hooks.ts:77`](../src/features/master-data/hooks.ts#L77) | Row menu → Delete ([`master-data-view.tsx:45`](../src/features/master-data/components/master-data-view.tsx#L45)) |
+| `GET` | [`/platform/doctors`](../src/lib/http/endpoints.ts#L66) | [`doctors/api.ts:25`](../src/features/doctors/api.ts#L25) `doctorsApi.list` | [`doctors/hooks.ts:11`](../src/features/doctors/hooks.ts#L11) `useDoctors`, [`#L24`](../src/features/doctors/hooks.ts#L24) `useDoctorById` | Doctors list ([`doctors-view.tsx:61`](../src/features/doctors/components/doctors-view.tsx#L61)), Doctor Verification queue ([`doctor-verification-view.tsx:49`](../src/features/doctors/components/doctor-verification-view.tsx#L49)), Doctor detail ([`doctor-detail-view.tsx:83`](../src/features/doctors/components/doctor-detail-view.tsx#L83)), Chamber target picker ([`create-chamber-view.tsx`](../src/features/doctors/components/create-chamber-view.tsx)) |
+| `POST` | [`/platform/doctors`](../src/lib/http/endpoints.ts#L66) | [`doctors/api.ts:46`](../src/features/doctors/api.ts#L46) `doctorsApi.create` | [`doctors/hooks.ts:52`](../src/features/doctors/hooks.ts#L52) `useCreateDoctor` | Onboard doctor ([`onboard-doctor-view.tsx:87`](../src/features/doctors/components/onboard-doctor-view.tsx#L87)) |
+| `PATCH` | [`/platform/doctors/{id}/verify`](../src/lib/http/endpoints.ts#L68) | [`doctors/api.ts:52`](../src/features/doctors/api.ts#L52) `doctorsApi.verify` | [`doctors/hooks.ts:69`](../src/features/doctors/hooks.ts#L69) `useVerifyDoctor` | Doctors list ([`doctors-view.tsx:68`](../src/features/doctors/components/doctors-view.tsx#L68)), Verification queue ([`doctor-verification-view.tsx:56`](../src/features/doctors/components/doctor-verification-view.tsx#L56)), Doctor detail ([`doctor-detail-view.tsx:84`](../src/features/doctors/components/doctor-detail-view.tsx#L84), `#L156`), Chamber quick-verify ([`chamber-form.tsx:58`](../src/features/doctors/components/chamber-form.tsx#L58)) |
+| `PATCH` | [`/platform/doctors/{id}/unverify`](../src/lib/http/endpoints.ts#L69) | [`doctors/api.ts:57`](../src/features/doctors/api.ts#L57) `doctorsApi.unverify` | [`doctors/hooks.ts:83`](../src/features/doctors/hooks.ts#L83) `useUnverifyDoctor` | Doctors list (`doctors-view.tsx:69`), Verification queue (`doctor-verification-view.tsx:57`), Doctor detail (`doctor-detail-view.tsx:157`) |
+| `POST` | [`/platform/doctors/{id}/chambers`](../src/lib/http/endpoints.ts#L67) | [`doctors/api.ts:62`](../src/features/doctors/api.ts#L62) `doctorsApi.createChamber` | [`doctors/hooks.ts:97`](../src/features/doctors/hooks.ts#L97) `useCreateChamber` | Create independent chamber ([`chamber-form.tsx:57`](../src/features/doctors/components/chamber-form.tsx#L57)) |
 
-### Master data: lab tests (PlatformLabTestAdminController)
+---
 
-Path: [`resources.ts:138`](../src/features/master-data/resources.ts#L138). Same functions and screens as manufacturers, without the search endpoint.
+## Part 6 — Master Data: Dosage Forms & Units
 
-| Method | Path | API function | Hook | Screen |
+**Tag:** `Platform — Master Data Lookups` (8 endpoints)  
+**Config:** [`resources.ts:20`](../src/features/master-data/resources.ts#L20) (dosage forms), [`resources.ts:49`](../src/features/master-data/resources.ts#L49) (units). Both set `supportsDetail: false`.
+
+| Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| GET | [`/platform/master-data/lab-tests`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:17`](../src/features/master-data/api.ts#L17) `masterDataApi.list` | [`master-data/hooks.ts:16`](../src/features/master-data/hooks.ts#L16) | Lab Tests list ([`master-data-view.tsx:44`](../src/features/master-data/components/master-data-view.tsx#L44)) |
-| GET | [`…/lab-tests/{id}`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:28`](../src/features/master-data/api.ts#L28) `masterDataApi.get` | [`master-data/hooks.ts:26`](../src/features/master-data/hooks.ts#L26) | Edit sheet ([`master-item-sheet.tsx:51`](../src/features/master-data/components/master-item-sheet.tsx#L51)) |
-| POST | [`/platform/master-data/lab-tests`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:45`](../src/features/master-data/api.ts#L45) `masterDataApi.create` | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Add lab test ([`master-item-sheet.tsx:72`](../src/features/master-data/components/master-item-sheet.tsx#L72)) |
-| PUT | [`…/lab-tests/{id}`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:50`](../src/features/master-data/api.ts#L50) `masterDataApi.update` | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Edit sheet ([`master-item-sheet.tsx:72`](../src/features/master-data/components/master-item-sheet.tsx#L72)) |
-| PATCH | [`…/lab-tests/{id}/status`](../src/lib/http/endpoints.ts#L55) | [`master-data/api.ts:58`](../src/features/master-data/api.ts#L58) `masterDataApi.setStatus` | [`master-data/hooks.ts:58`](../src/features/master-data/hooks.ts#L58) | Active switch ([`master-data-view.tsx:45`](../src/features/master-data/components/master-data-view.tsx#L45)) |
-| DELETE | [`…/lab-tests/{id}`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:64`](../src/features/master-data/api.ts#L64) `masterDataApi.remove` | [`master-data/hooks.ts:77`](../src/features/master-data/hooks.ts#L77) | Row menu → Delete ([`master-data-view.tsx:45`](../src/features/master-data/components/master-data-view.tsx#L45)) |
+| `GET` | [`/platform/master-data/dosage-forms`](../src/lib/http/endpoints.ts#L45)<br>[`/platform/master-data/units`](../src/lib/http/endpoints.ts#L46) | [`master-data/api.ts:17`](../src/features/master-data/api.ts#L17) `masterDataApi.list` | [`master-data/hooks.ts:13`](../src/features/master-data/hooks.ts#L13) `useMasterList` | Dosage Forms / Units table ([`master-data-view.tsx:44`](../src/features/master-data/components/master-data-view.tsx#L44)) |
+| `POST` | Same collection paths | [`master-data/api.ts:45`](../src/features/master-data/api.ts#L45) `masterDataApi.create` | [`master-data/hooks.ts:41`](../src/features/master-data/hooks.ts#L41) `useMasterMutations` | Add sheet ([`master-item-sheet.tsx:72`](../src/features/master-data/components/master-item-sheet.tsx#L72)) |
+| `PUT` | [`…/{code}`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:50`](../src/features/master-data/api.ts#L50), [`#L56`](../src/features/master-data/api.ts#L56) `setStatus` (`{ isActive }`) | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48), `#L58` | Edit sheet; Active switch (`master-data-view.tsx:45`) |
+| `DELETE` | [`…/{code}`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:64`](../src/features/master-data/api.ts#L64) `masterDataApi.remove` | [`master-data/hooks.ts:77`](../src/features/master-data/hooks.ts#L77) | Row menu → Delete (`master-data-view.tsx:45`) |
 
-### Master data: BD geography (PlatformBdGeographyController)
+---
 
-| Method | Path | API function | Hook | Screen |
+## Part 7 — Master Data: Manufacturers
+
+**Tag:** `Platform — Manufacturers` (7 endpoints)  
+**Config:** [`resources.ts:96`](../src/features/master-data/resources.ts#L96); typeahead path [`resources.ts:100`](../src/features/master-data/resources.ts#L100).
+
+| Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| GET | [`/platform/master-data/bd/divisions`](../src/lib/http/endpoints.ts#L60) | [`geography/api.ts:12`](../src/features/geography/api.ts#L12) | [`geography/hooks.ts:13`](../src/features/geography/hooks.ts#L13) `useDivisions` | BD Geography ([`geography-browser.tsx:110`](../src/features/geography/components/geography-browser.tsx#L110)); onboarding Division select ([`geo-cascade-fields.tsx:29`](../src/features/geography/components/geo-cascade-fields.tsx#L29)); company page address names ([`company-detail-cards.tsx:117`](../src/features/companies/components/company-detail-cards.tsx#L117), via `useGeoNames`) |
-| GET | [`…/bd/divisions/{divisionId}/districts`](../src/lib/http/endpoints.ts#L61) | [`geography/api.ts:14`](../src/features/geography/api.ts#L14) | [`geography/hooks.ts:21`](../src/features/geography/hooks.ts#L21) `useDistricts` | Same three places ([`geography-browser.tsx:111`](../src/features/geography/components/geography-browser.tsx#L111), [`geo-cascade-fields.tsx:30`](../src/features/geography/components/geo-cascade-fields.tsx#L30)) |
-| GET | [`…/districts/{districtId}/cities`](../src/lib/http/endpoints.ts#L62) | [`geography/api.ts:16`](../src/features/geography/api.ts#L16) | [`geography/hooks.ts:46`](../src/features/geography/hooks.ts#L46) `useCities` | Same three places ([`geography-browser.tsx:112`](../src/features/geography/components/geography-browser.tsx#L112), [`geo-cascade-fields.tsx:31`](../src/features/geography/components/geo-cascade-fields.tsx#L31)) |
+| `GET` | [`/platform/master-data/manufacturers`](../src/lib/http/endpoints.ts#L47) | [`master-data/api.ts:17`](../src/features/master-data/api.ts#L17) | [`master-data/hooks.ts:13`](../src/features/master-data/hooks.ts#L13) | Manufacturers table (`master-data-view.tsx:44`) |
+| `GET` | [`…/manufacturers/search`](../src/lib/http/endpoints.ts#L48) | [`master-data/api.ts:36`](../src/features/master-data/api.ts#L36) | [`master-data/hooks.ts:32`](../src/features/master-data/hooks.ts#L32) | Quick find (`master-quick-find.tsx:24`) |
+| `GET` | [`…/manufacturers/{id}`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:28`](../src/features/master-data/api.ts#L28) | [`master-data/hooks.ts:23`](../src/features/master-data/hooks.ts#L23) | Edit sheet (`master-item-sheet.tsx:51`) |
+| `POST` | [`/platform/master-data/manufacturers`](../src/lib/http/endpoints.ts#L47) | [`master-data/api.ts:45`](../src/features/master-data/api.ts#L45) | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Add sheet (`master-item-sheet.tsx:72`) |
+| `PUT` | [`…/manufacturers/{id}`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:50`](../src/features/master-data/api.ts#L50) | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Edit sheet (`master-item-sheet.tsx:72`) |
+| `PATCH` | [`…/manufacturers/{id}/status`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:58`](../src/features/master-data/api.ts#L58) | [`master-data/hooks.ts:58`](../src/features/master-data/hooks.ts#L58) | Active switch (`master-data-view.tsx:45`) |
+| `DELETE` | [`…/manufacturers/{id}`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:64`](../src/features/master-data/api.ts#L64) | [`master-data/hooks.ts:77`](../src/features/master-data/hooks.ts#L77) | Delete (`master-data-view.tsx:45`) |
 
-### Doctors (`PlatformDoctorOnboardingController`, `PlatformDoctorVerifyController`)
+---
 
-> Note: No platform doctor-list or verification-queue endpoint exists in the backend API. **Tenants → Doctors** (`/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`) mirrors the Companies UI using local PC tracking (`useDoctorsStore`) + **Act on Doctor ID** (UUID dialog), calling strictly these four endpoints. **Operations → Doctor Verification** (`/doctor-verification`) remains marked **Soon**.
+## Part 8 — Master Data: Lab Tests
 
-| Method | Path | API function | Hook | Screen |
+**Tag:** `Platform — Lab Tests` (6 endpoints)  
+**Config:** [`resources.ts:138`](../src/features/master-data/resources.ts#L138).
+
+| Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| POST | [`/platform/doctors`](../src/lib/http/endpoints.ts#L68) | [`doctors/api.ts:21`](../src/features/doctors/api.ts#L21) `doctorsApi.create` | [`doctors/hooks.ts:8`](../src/features/doctors/hooks.ts#L8) `useCreateDoctor` | Onboard doctor ([`onboard-doctor-view.tsx`](../src/features/doctors/components/onboard-doctor-view.tsx)) |
-| PATCH | [`/platform/doctors/{id}/verify`](../src/lib/http/endpoints.ts#L70) | [`doctors/api.ts:27`](../src/features/doctors/api.ts#L27) `doctorsApi.verify` | [`doctors/hooks.ts:22`](../src/features/doctors/hooks.ts#L22) `useVerifyDoctor` | Doctors list / UUID dialog & Doctor profile ([`doctors-view.tsx`](../src/features/doctors/components/doctors-view.tsx), [`doctor-detail-view.tsx`](../src/features/doctors/components/doctor-detail-view.tsx)) |
-| PATCH | [`/platform/doctors/{id}/unverify`](../src/lib/http/endpoints.ts#L71) | [`doctors/api.ts:32`](../src/features/doctors/api.ts#L32) `doctorsApi.unverify` | [`doctors/hooks.ts:34`](../src/features/doctors/hooks.ts#L34) `useUnverifyDoctor` | Doctors list / UUID dialog & Doctor profile ([`doctors-view.tsx`](../src/features/doctors/components/doctors-view.tsx), [`doctor-detail-view.tsx`](../src/features/doctors/components/doctor-detail-view.tsx)) |
-| POST | [`/platform/doctors/{id}/chambers`](../src/lib/http/endpoints.ts#L69) | [`doctors/api.ts:37`](../src/features/doctors/api.ts#L37) `doctorsApi.createChamber` | [`doctors/hooks.ts:46`](../src/features/doctors/hooks.ts#L46) `useCreateChamber` | Create chamber ([`chamber-form.tsx`](../src/features/doctors/components/chamber-form.tsx), [`create-chamber-view.tsx`](../src/features/doctors/components/create-chamber-view.tsx)) |
+| `GET` | [`/platform/master-data/lab-tests`](../src/lib/http/endpoints.ts#L49) | [`master-data/api.ts:17`](../src/features/master-data/api.ts#L17) | [`master-data/hooks.ts:13`](../src/features/master-data/hooks.ts#L13) | Lab Tests table (`master-data-view.tsx:44`) |
+| `GET` | [`…/lab-tests/{id}`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:28`](../src/features/master-data/api.ts#L28) | [`master-data/hooks.ts:23`](../src/features/master-data/hooks.ts#L23) | Edit sheet (`master-item-sheet.tsx:51`) |
+| `POST` | [`/platform/master-data/lab-tests`](../src/lib/http/endpoints.ts#L49) | [`master-data/api.ts:45`](../src/features/master-data/api.ts#L45) | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Add sheet (`master-item-sheet.tsx:72`) |
+| `PUT` | [`…/lab-tests/{id}`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:50`](../src/features/master-data/api.ts#L50) | [`master-data/hooks.ts:48`](../src/features/master-data/hooks.ts#L48) | Edit sheet (`master-item-sheet.tsx:72`) |
+| `PATCH` | [`…/lab-tests/{id}/status`](../src/lib/http/endpoints.ts#L53) | [`master-data/api.ts:58`](../src/features/master-data/api.ts#L58) | [`master-data/hooks.ts:58`](../src/features/master-data/hooks.ts#L58) | Active switch (`master-data-view.tsx:45`) |
+| `DELETE` | [`…/lab-tests/{id}`](../src/lib/http/endpoints.ts#L51) | [`master-data/api.ts:64`](../src/features/master-data/api.ts#L64) | [`master-data/hooks.ts:77`](../src/features/master-data/hooks.ts#L77) | Retire (`master-data-view.tsx:45`) |
 
-### Notifications (PlatformNotificationController)
+---
 
-| Method | Path | API function | Screen |
-|---|---|---|---|
-| POST | [`/platform/notifications`](../src/lib/http/endpoints.ts#L77) | [`notifications/api.ts:20`](../src/features/notifications/api.ts#L20) `notificationsApi.broadcast`: one request per selected company using the admin's Bearer JWT | Notifications → Send ([`notifications-view.tsx:84`](../src/features/notifications/components/notifications-view.tsx#L84)) |
+## Part 9 — Master Data: BD Geography
 
-### POS offline events
+**Tag:** `Platform — BD Geography` (3 endpoints)
 
-| Method | Path | API function | Hook | Screen |
+| Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| GET | [`/platform/pos/offline-events`](../src/lib/http/endpoints.ts#L71) | [`pos-events/api.ts:24`](../src/features/pos-events/api.ts#L24) `posEventsApi.list` | [`pos-events/hooks.ts:12`](../src/features/pos-events/hooks.ts#L12) `usePosEvents` | POS Events ([`pos-events-view.tsx:24`](../src/features/pos-events/components/pos-events-view.tsx#L24)) |
-| GET | [`/platform/pos/offline-events/{id}`](../src/lib/http/endpoints.ts#L72) **(outside the list)** | [`pos-events/api.ts:48`](../src/features/pos-events/api.ts#L48) `posEventsApi.get` | [`pos-events/hooks.ts:21`](../src/features/pos-events/hooks.ts#L21) `usePosEvent` | Event dialog ([`event-detail-dialog.tsx:42`](../src/features/pos-events/components/event-detail-dialog.tsx#L42)) |
+| `GET` | [`/platform/master-data/bd/divisions`](../src/lib/http/endpoints.ts#L58) | [`geography/api.ts:12`](../src/features/geography/api.ts#L12) | [`geography/hooks.ts:10`](../src/features/geography/hooks.ts#L10) `useDivisions` | BD Geography ([`geography-browser.tsx:110`](../src/features/geography/components/geography-browser.tsx#L110)), cascading selects ([`geo-cascade-fields.tsx:29`](../src/features/geography/components/geo-cascade-fields.tsx#L29)), Company detail address via [`useGeoNames`](../src/features/geography/hooks.ts#L28) ([`company-detail-cards.tsx:47`](../src/features/companies/components/company-detail-cards.tsx#L47)) |
+| `GET` | [`…/bd/divisions/{divisionId}/districts`](../src/lib/http/endpoints.ts#L59) | [`geography/api.ts:14`](../src/features/geography/api.ts#L14) | [`geography/hooks.ts:18`](../src/features/geography/hooks.ts#L18) `useDistricts` | Same consumers (`geography-browser.tsx:111`, `geo-cascade-fields.tsx:30`) |
+| `GET` | [`…/districts/{districtId}/cities`](../src/lib/http/endpoints.ts#L60) | [`geography/api.ts:16`](../src/features/geography/api.ts#L16) | [`geography/hooks.ts:43`](../src/features/geography/hooks.ts#L43) `useCities` | Same consumers (`geography-browser.tsx:112`, `geo-cascade-fields.tsx:31`) |
 
-## Completed updates (2026-11-25)
+---
 
-### 1. API key removal → Bearer JWT
+## Part 10 — Operations: POS Offline Events
 
-Verified against the live OpenAPI spec (`https://api-dev.pharmaz247.com/api-docs`): `securitySchemes` defines only `bearerAuth` (JWT), and `apiKey` was removed from `OnboardingRequest` and `UpdateCompanyModulesRequest`.
+**Tag:** `Platform — POS Offline Events` (2 endpoints)
 
-| Area | File | Change applied |
-|---|---|---|
-| HTTP client & providers | [`src/lib/http/client.ts`](../src/lib/http/client.ts) | Removed `"apiKey"` from `AuthMode`, `apiKeyGetter`, `configureHttpApiKey`, `PLATFORM_API_KEY_MISSING`, `PLATFORM_API_KEY_REJECTED`, and `mode === "apiKey"` branches. |
-| | [`src/providers/app-providers.tsx`](../src/providers/app-providers.tsx) | Removed `import "@/features/platform-key/platform-key";`. |
-| Companies & modules API | [`src/features/companies/api.ts`](../src/features/companies/api.ts) | Removed `auth: "apiKey"` from all methods and removed the `getPlatformApiKey()` / `PLATFORM_API_KEY_MISSING` guard in `create`. |
-| | [`src/features/companies/schemas.ts`](../src/features/companies/schemas.ts) | Removed `apiKey` from `toOnboardingPayload()` and renamed `ONBOARDING_SECTIONS` section 4 to `"Module subscriptions"`. |
-| | [`src/features/modules/api.ts`](../src/features/modules/api.ts) | Removed `auth: "apiKey"` from `modulesApi.catalog`. |
-| Notifications API | [`src/features/notifications/api.ts`](../src/features/notifications/api.ts) | Removed `getPlatformApiKey()` check; uses default `"bearer"` auth. |
-| UI cleanup | [`src/features/preferences/components/preferences-view.tsx`](../src/features/preferences/components/preferences-view.tsx) | Removed `<PlatformKeyCard />`. |
-| | [`src/features/companies/components/onboard-company-view.tsx`](../src/features/companies/components/onboard-company-view.tsx) | Removed `usePlatformKeyStatus`, `keyReady` checklist item/banner, `keyInputRef`/`keyInvalid`, and `PLATFORM_API_KEY_*` error handling. |
-| | [`src/features/companies/components/onboarding-sections.tsx`](../src/features/companies/components/onboarding-sections.tsx) | Removed `<PlatformKeyInline />`, `keyInputRef`/`keyInvalid` props, and `keyStatus === "set"` gating around `useModuleCatalog()`. |
-| | [`src/features/companies/components/company-select.tsx`](../src/features/companies/components/company-select.tsx) | Removed `usePlatformKeyStatus` gating and the missing-key prompt. |
-| | [`src/components/feedback/error-state.tsx`](../src/components/feedback/error-state.tsx) | Removed `PLATFORM_API_KEY_MISSING` and `PLATFORM_API_KEY_REJECTED` branches. |
-| Vault & platform-key module | `src/features/platform-key/*` | Deleted `platform-key.ts`, `platform-key-card.tsx`, and `platform-key-inline.tsx`. |
-| | [`src/lib/tauri/secure-store.ts`](../src/lib/tauri/secure-store.ts) | Narrowed `SecureKey` to `"refresh_token"`. |
-| | [`src-tauri/src/commands/secure_store.rs`](../src-tauri/src/commands/secure_store.rs) | Removed `"platform_api_key"` from `ALLOWED_KEYS`. |
-| Mock & tests | [`scripts/mock-api.mjs`](../scripts/mock-api.mjs) | Switched `"apiKey"` / `"either"` routes to `"bearer"`, removed `body.apiKey` check in `POST /platform/companies`, and removed `PLATFORM_API_KEY` / `viaKey` logic. |
-| | [`src/lib/http/client.test.ts`](../src/lib/http/client.test.ts) | Removed `apiKey` auth mode tests. |
-| | [`src/features/companies/schemas.test.ts`](../src/features/companies/schemas.test.ts) | Updated `toOnboardingPayload` test to drop the `apiKey` argument/property. |
-| | [`src/test/endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) | Removed `savePlatformApiKey` and `API_KEY_ENDPOINTS`; asserted `"Bearer jwt"` on all authenticated endpoints. |
-| | [`src/test/api-flow.integration.test.ts`](../src/test/api-flow.integration.test.ts) | Removed `MOCK_PLATFORM_API_KEY` and tested `modulesApi.catalog()` with the Bearer JWT. |
-| Docs & env comments | [`README.md`](../README.md), [`.env.example`](../.env.example), [`Plan.md`](../Plan.md) | Removed obsolete `PLATFORM_API_KEY` / `mock-platform-key` instructions. |
+| Method | Path | API Function | Hook | Screen / Action |
+|---|---|---|---|---|
+| `GET` | [`/platform/pos/offline-events`](../src/lib/http/endpoints.ts#L74) | [`pos-events/api.ts:24`](../src/features/pos-events/api.ts#L24) `posEventsApi.list` | [`pos-events/hooks.ts:7`](../src/features/pos-events/hooks.ts#L7) `usePosEvents` | POS Events table ([`pos-events-view.tsx:24`](../src/features/pos-events/components/pos-events-view.tsx#L24)) |
+| `GET` | [`/platform/pos/offline-events/{id}`](../src/lib/http/endpoints.ts#L75) | [`pos-events/api.ts:48`](../src/features/pos-events/api.ts#L48) `posEventsApi.get` | [`pos-events/hooks.ts:18`](../src/features/pos-events/hooks.ts#L18) `usePosEvent` | Event JSON detail dialog ([`event-detail-dialog.tsx:42`](../src/features/pos-events/components/event-detail-dialog.tsx#L42)) |
 
-### 2. Doctor onboarding, BMDC verification & independent chambers (strict 4-API flow)
+---
 
-Implemented **Tenants → Doctors** (right below **Companies**, using the same DataTable list, sticky checklist onboarding form, and 2-column detail page) while keeping **Operations → Doctor Verification** (`/doctor-verification`) marked **Soon** since no pending-verification queue/list API exists.
+## Part 11 — Operations: Notifications
 
-| Area | Files | Summary |
-|---|---|---|
-| HTTP multipart & endpoints | [`src/lib/http/client.ts`](../src/lib/http/client.ts), [`src/lib/http/endpoints.ts`](../src/lib/http/endpoints.ts) | Added `FormData` support in `send()` and registered the 4 `/platform/doctors*` endpoints. |
-| Navigation & routes | [`src/config/navigation.ts`](../src/config/navigation.ts), [`src/app/(console)/doctors/*`](../src/app/%28console%29/doctors/page.tsx), [`src/app/(console)/doctor-verification/page.tsx`](../src/app/%28console%29/doctor-verification/page.tsx) | Placed **Doctors** under **Tenants** (below **Companies**); moved **Doctor Verification (`Soon`)** under **Operations** to `/doctor-verification`. |
-| Shared UI primitives | [`src/components/data-display/detail-card.tsx`](../src/components/data-display/detail-card.tsx), [`src/components/forms/location-picker.tsx`](../src/components/forms/location-picker.tsx), [`src/components/forms/password-field.tsx`](../src/components/forms/password-field.tsx) | Shared `DetailCard`/`Facts`, map picker, and password generator between Companies and Doctors. |
-| Doctors feature | [`src/features/doctors/schemas.ts`](../src/features/doctors/schemas.ts), [`api.ts`](../src/features/doctors/api.ts), [`hooks.ts`](../src/features/doctors/hooks.ts), [`doctors-store.ts`](../src/features/doctors/doctors-store.ts), [`components/*`](../src/features/doctors/components/doctors-view.tsx) | Companies-style list (`/doctors`), onboarding (`/doctors/new`), profile + BMDC verify/unverify + chambers (`/doctors/detail?id=`), and chamber creator (`/doctors/chamber?id=`). |
-| Mock & tests | [`scripts/mock-api.mjs`](../scripts/mock-api.mjs), [`schemas.test.ts`](../src/features/doctors/schemas.test.ts), [`client.test.ts`](../src/lib/http/client.test.ts), [`endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts), [`api-flow.integration.test.ts`](../src/test/api-flow.integration.test.ts) | Added multipart & doctor-chamber mock routes plus unit, coverage, and end-to-end tests. |
+**Tag:** `Notifications (Internal)` (1 endpoint)
+
+| Method | Path | API Function | Caller / Mutation | Screen / Action |
+|---|---|---|---|---|
+| `POST` | [`/platform/notifications`](../src/lib/http/endpoints.ts#L80) | [`notifications/api.ts:21`](../src/features/notifications/api.ts#L21) `notificationsApi.broadcast` | `useMutation` ([`notifications-view.tsx:83-84`](../src/features/notifications/components/notifications-view.tsx#L83-L84)) | Notifications → Send ([`notifications-view.tsx`](../src/features/notifications/components/notifications-view.tsx)) |
+
+---
+
+## Part 12 — Offline Helpers, Auto-Updater & Tauri Sandbox
+
+- **Desktop Auto-Updater (`tauri-plugin-updater`):** Native Rust runtime (`src-tauri/src/lib.rs`, [`src/features/updater/`](../src/features/updater), [`preferences-view.tsx`](../src/features/preferences/components/preferences-view.tsx)) checks GitHub Releases `latest.json` configured in [`tauri.conf.json`](../src-tauri/tauri.conf.json) (outside PharmaZ247 backend APIs, signed & published automatically by [`.github/workflows/release.yml`](../.github/workflows/release.yml) on pushes to `main`).
+- **Google Maps URL & Coordinate Parser ([`location-picker.tsx:15`](../src/components/forms/location-picker.tsx#L15), [`coordinates.ts`](../src/lib/geo/coordinates.ts)):** Extracts `lat, lng` locally from pasted Google Maps links or coordinate text (`0` network requests). An optional plain anchor opens Google Maps externally in the user's browser only if clicked.
+- **Bundled fonts (Geist):** Downloaded at build time by `next/font` inside `out/_next/static/media`; zero runtime external font requests.
+- **Tauri CSP & Network Capabilities ([`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json#L27-L34)):** Strictly `'self'` + IPC + configured PharmaZ247 backend API host in [`capabilities/http-api.json`](../src-tauri/capabilities/http-api.json).
+- **Dev fallback base URL (`http://localhost:4010`):** [`env.ts:14`](../src/config/env.ts#L14) used only when `NEXT_PUBLIC_API_BASE_URL` is unset.
+
+---
+
+## Recent Implementation Updates (2026-11-26)
+
+1. **Removed deprecated Admin write APIs:** Removed `POST /platform/admins` and `PATCH /platform/admins/{id}/deactivate` across [`endpoints.ts`](../src/lib/http/endpoints.ts), [`src/features/admins/`](../src/features/admins), [`admins-view.tsx`](../src/features/admins/components/admins-view.tsx), deleted `create-admin-dialog.tsx`, and synced mocks/tests to Swagger (`Startup seeder only`, read-only `GET /platform/admins`).
+2. **Removed unlisted external OpenStreetMap calls:** Removed `place-search.ts` (`nominatim.openstreetmap.org`), Leaflet tile fetching (`tile.openstreetmap.org`), and external CSP hosts from [`tauri.conf.json`](../src-tauri/tauri.conf.json); replaced [`location-picker.tsx`](../src/components/forms/location-picker.tsx) with offline coordinate & Google Maps URL parsing.
+3. **Implemented 3 new Swagger APIs (`GET /platform/doctors`, `GET /platform/audit`, `GET /platform/audit/action-types`):**
+   - Connected **Tenants → Doctors** (`/doctors`), **Operations → Doctor Verification** (`/doctor-verification`, promoted from `Soon` to live queue), Doctor detail & Chamber target picker to live `GET /platform/doctors`.
+   - Built **Administration → Audit Log** (`/audit-log`, [`src/features/audit/`](../src/features/audit)) with dynamic action-type filtering, BD date range, sort options, field-level change diff modal, and deep-link from Company Detail pages.

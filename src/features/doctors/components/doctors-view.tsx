@@ -4,23 +4,17 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  BadgeCheckIcon,
   BuildingIcon,
   EllipsisIcon,
   PlusIcon,
+  RotateCcwIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
   SquareArrowOutUpRightIcon,
   StethoscopeIcon,
-  Trash2Icon,
 } from "lucide-react";
-import { DataTable, type DataTableColumn } from "@/components/data-table/data-table";
-import { DataTablePagination } from "@/components/data-table/data-table-pagination";
-import { DataTableToolbar } from "@/components/data-table/data-table-toolbar";
-import { SearchInput } from "@/components/data-table/search-input";
-import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
-import { EmptyState } from "@/components/feedback/empty-state";
-import { StatusBadge } from "@/components/feedback/status-badge";
-import { PageHeader } from "@/components/layout/page-header";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -41,21 +35,36 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { DataTable, type DataTableColumn } from "@/components/data-table/data-table";
+import { DataTablePagination } from "@/components/data-table/data-table-pagination";
+import { DataTableToolbar } from "@/components/data-table/data-table-toolbar";
+import { SearchInput } from "@/components/data-table/search-input";
+import { StatusFilter } from "@/components/data-table/status-filter";
+import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
+import { EmptyState } from "@/components/feedback/empty-state";
+import { ActiveBadge, StatusBadge } from "@/components/feedback/status-badge";
+import { PageHeader } from "@/components/layout/page-header";
 import { useFitRows } from "@/hooks/use-fit-rows";
 import { useListParams } from "@/hooks/use-list-params";
-import { formatDate, formatNumber, pluralize } from "@/lib/format";
-import type { Page } from "@/types/api";
-import { useDoctorsStore, type TrackedDoctor } from "../doctors-store";
-import { useUnverifyDoctor, useVerifyDoctor } from "../hooks";
-import { UUID_RE } from "../schemas";
+import { formatDate, initials, pluralize } from "@/lib/format";
+import { useDoctors, useUnverifyDoctor, useVerifyDoctor } from "../hooks";
+import { UUID_RE, type DoctorProfile } from "../schemas";
+
+type VerifiedFilter = "all" | "verified" | "unverified";
 
 export function DoctorsView() {
   const router = useRouter();
   const [fitRows, tableRef] = useFitRows();
   const [params, setParams, sizeMode] = useListParams(fitRows);
+  const [verifiedFilter, setVerifiedFilter] = useState<VerifiedFilter>("all");
 
-  const doctors = useDoctorsStore((state) => state.doctors);
-  const removeDoctor = useDoctorsStore((state) => state.remove);
+  const doctors = useDoctors({
+    page: params.page,
+    size: params.size,
+    search: params.search,
+    verified: verifiedFilter,
+    active: params.status ?? "all",
+  });
   const verifyDoctor = useVerifyDoctor();
   const unverifyDoctor = useUnverifyDoctor();
 
@@ -64,30 +73,9 @@ export function DoctorsView() {
   const [manualError, setManualError] = useState<string | null>(null);
   const [unverifyTarget, setUnverifyTarget] = useState<{ id: string; name: string } | null>(null);
 
-  const term = (params.search ?? "").trim().toLowerCase();
-  const status = params.status ?? "all";
-  const filtered = doctors.filter((d) => {
-    if (status === "active" && !d.verified) return false;
-    if (status === "inactive" && d.verified) return false;
-    if (!term) return true;
-    return [d.fullName, d.bmdcRegNo, d.primarySpeciality, d.attachedHospital, d.phone, d.email, d.doctorId, d.displayCode]
-      .filter(Boolean)
-      .some((v) => String(v).toLowerCase().includes(term));
-  });
-
-  const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / params.size));
-  const currentPage = Math.min(params.page, totalPages);
-  const start = (currentPage - 1) * params.size;
-  const page: Page<TrackedDoctor> = {
-    items: filtered.slice(start, start + params.size),
-    page: currentPage,
-    size: params.size,
-    total,
-    totalPages,
-    serverPaginated: false,
-  };
-  const hasFilters = Boolean(term) || status !== "all";
+  const page = doctors.data;
+  const hasFilters =
+    Boolean(params.search?.trim()) || verifiedFilter !== "all" || (params.status ?? "all") !== "all";
 
   function validateManualId(): string | null {
     const id = manualId.trim();
@@ -119,9 +107,13 @@ export function DoctorsView() {
   function handleLookupChamber() {
     const id = validateManualId();
     if (!id) return;
-    const match = doctors.find((d) => d.doctorId === id);
+    const match = page?.items.find((d) => d.doctorId === id);
     if (match && !match.verified) {
       setManualError("This doctor is unverified. Verify BMDC registration first.");
+      return;
+    }
+    if (match && !match.active) {
+      setManualError("This doctor account is inactive.");
       return;
     }
     setLookupOpen(false);
@@ -132,21 +124,30 @@ export function DoctorsView() {
   function handleLookupUnverify() {
     const id = validateManualId();
     if (!id) return;
-    const match = doctors.find((d) => d.doctorId === id);
+    const match = page?.items.find((d) => d.doctorId === id);
     setLookupOpen(false);
     setUnverifyTarget({ id, name: match?.fullName ?? id });
   }
 
-  const columns: DataTableColumn<TrackedDoctor>[] = [
+  const columns: DataTableColumn<DoctorProfile>[] = [
     {
       id: "name",
       header: "Doctor",
       cell: (d) => (
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate font-medium text-foreground">{d.fullName}</span>
-          <span className="truncate font-mono text-xs text-muted-foreground">
-            {[d.bmdcRegNo ? `BMDC ${d.bmdcRegNo}` : null, d.displayCode ?? `${d.doctorId.slice(0, 8)}…`].filter(Boolean).join(" · ")}
-          </span>
+        <div className="flex min-w-0 items-center gap-3">
+          <Avatar className="size-8 shrink-0">
+            <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+              {initials(d.fullName)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate font-medium text-foreground">{d.fullName}</span>
+            <span className="truncate font-mono text-xs text-muted-foreground">
+              {[d.bmdcRegNo ? `BMDC ${d.bmdcRegNo}` : null, d.displayCode ?? `${d.doctorId.slice(0, 8)}…`]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </div>
         </div>
       ),
       className: "w-full max-w-0",
@@ -157,7 +158,9 @@ export function DoctorsView() {
       cell: (d) => (
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-foreground">{d.primarySpeciality || "—"}</span>
-          {d.attachedHospital && <span className="truncate text-xs text-muted-foreground">{d.attachedHospital}</span>}
+          {d.attachedHospital && (
+            <span className="truncate text-xs text-muted-foreground">{d.attachedHospital}</span>
+          )}
         </div>
       ),
       className: "hidden md:table-cell",
@@ -167,31 +170,33 @@ export function DoctorsView() {
       header: "Contact",
       cell: (d) => (
         <div className="flex min-w-0 flex-col">
-          <span className="text-foreground tabular-nums">{d.phone || "—"}</span>
+          <span className="tabular-nums text-foreground">{d.phone || "—"}</span>
           {d.email && <span className="truncate text-xs text-muted-foreground">{d.email}</span>}
         </div>
       ),
       className: "hidden lg:table-cell",
     },
     {
-      id: "chambers",
-      header: "Chambers",
-      cell: (d) => formatNumber(d.chambers.length),
-      className: "hidden w-24 tabular-nums xl:table-cell",
-    },
-    {
-      id: "status",
+      id: "verified",
       header: "BMDC",
       cell: (d) => (
-        <StatusBadge tone={d.verified ? "success" : "warning"}>{d.verified ? "Verified" : "Unverified"}</StatusBadge>
+        <StatusBadge tone={d.verified ? "success" : "warning"}>
+          {d.verified ? "Verified" : "Unverified"}
+        </StatusBadge>
       ),
       className: "w-32",
     },
     {
-      id: "updated",
-      header: "Updated",
-      cell: (d) => formatDate(d.updatedAt),
-      className: "hidden w-32 text-muted-foreground tabular-nums sm:table-cell",
+      id: "active",
+      header: "Account",
+      cell: (d) => <ActiveBadge active={d.active} />,
+      className: "hidden w-28 sm:table-cell",
+    },
+    {
+      id: "created",
+      header: "Registered",
+      cell: (d) => formatDate(d.createdAt ?? d.updatedAt),
+      className: "hidden w-32 text-muted-foreground tabular-nums xl:table-cell",
     },
   ];
 
@@ -199,13 +204,23 @@ export function DoctorsView() {
     <>
       <PageHeader
         title="Doctors"
-        description="Doctors onboarded or verified on this PC: their BMDC verification, profile and chambers."
-        meta={doctors.length > 0 && <span>{pluralize(page.total ?? 0, "doctor", "doctors")}</span>}
+        description="Doctors registered on the PharmaZ247 platform: onboarding, BMDC verification and independent chambers."
+        meta={page?.total != null && <span>{pluralize(page.total, "doctor", "doctors")}</span>}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => void doctors.refetch()} disabled={doctors.isFetching}>
+              <RotateCcwIcon data-icon="inline-start" className={doctors.isFetching ? "animate-spin" : undefined} />
+              Refresh
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href="/doctor-verification">
+                <BadgeCheckIcon data-icon="inline-start" />
+                Verification queue
+              </Link>
+            </Button>
             <Button variant="outline" onClick={() => setLookupOpen(true)}>
               <ShieldCheckIcon data-icon="inline-start" />
-              Act on Doctor ID
+              Act on UUID
             </Button>
             <Button asChild>
               <Link href="/doctors/new">
@@ -220,18 +235,25 @@ export function DoctorsView() {
             <SearchInput
               value={params.search ?? ""}
               onChange={(search) => setParams({ search })}
-              placeholder="Search name, BMDC or code…"
+              placeholder="Search name, BMDC reg. no. or hospital…"
             />
-            <Select value={status} onValueChange={(next) => setParams({ status: next as typeof status })}>
-              <SelectTrigger className="w-36 bg-background" aria-label="Filter by BMDC status">
+            <Select
+              value={verifiedFilter}
+              onValueChange={(next) => {
+                setVerifiedFilter(next as VerifiedFilter);
+                setParams({ page: 1 });
+              }}
+            >
+              <SelectTrigger className="w-40 bg-background" aria-label="Filter by BMDC verification">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All statuses</SelectItem>
-                <SelectItem value="active">Verified</SelectItem>
-                <SelectItem value="inactive">Unverified</SelectItem>
+                <SelectItem value="all">All verification</SelectItem>
+                <SelectItem value="verified">BMDC Verified</SelectItem>
+                <SelectItem value="unverified">Unverified</SelectItem>
               </SelectContent>
             </Select>
+            <StatusFilter value={params.status ?? "all"} onChange={(status) => setParams({ status })} />
           </DataTableToolbar>
         }
       />
@@ -240,34 +262,40 @@ export function DoctorsView() {
         <div ref={tableRef}>
           <DataTable
             columns={columns}
-            rows={page.items}
+            rows={page?.items}
             getRowId={(d) => d.doctorId}
+            isLoading={doctors.isLoading}
+            isFetching={doctors.isFetching && !doctors.isLoading}
+            error={doctors.error}
+            onRetry={() => void doctors.refetch()}
             empty={
               <EmptyState
                 icon={StethoscopeIcon}
                 title={hasFilters ? "No doctors match" : "No doctors yet"}
                 description={
                   hasFilters
-                    ? "Try a different search or verification status."
-                    : "Onboard the first doctor or act on an existing Doctor UUID."
+                    ? "Try a different search, verification status, or account status."
+                    : "Onboard the first doctor on the platform."
                 }
                 action={
                   hasFilters ? (
-                    <Button variant="outline" size="sm" onClick={() => setParams({ search: "", status: "all" })}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setVerifiedFilter("all");
+                        setParams({ search: "", status: "all", page: 1 });
+                      }}
+                    >
                       Clear filters
                     </Button>
                   ) : (
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      <Button asChild size="sm">
-                        <Link href="/doctors/new">
-                          <PlusIcon data-icon="inline-start" />
-                          Onboard doctor
-                        </Link>
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => setLookupOpen(true)}>
-                        Act on Doctor ID
-                      </Button>
-                    </div>
+                    <Button asChild size="sm">
+                      <Link href="/doctors/new">
+                        <PlusIcon data-icon="inline-start" />
+                        Onboard doctor
+                      </Link>
+                    </Button>
                   )
                 }
               />
@@ -286,34 +314,33 @@ export function DoctorsView() {
                       <SquareArrowOutUpRightIcon /> Open
                     </Link>
                   </DropdownMenuItem>
-                  {d.verified ? (
+                  {d.verified && d.active && (
                     <DropdownMenuItem asChild>
                       <Link href={`/doctors/chamber?id=${encodeURIComponent(d.doctorId)}`}>
                         <BuildingIcon /> Add chamber
                       </Link>
                     </DropdownMenuItem>
-                  ) : (
+                  )}
+                  {!d.verified ? (
                     <DropdownMenuItem onSelect={() => void verifyDoctor.mutateAsync(d.doctorId).catch(() => {})}>
                       <ShieldCheckIcon /> Verify BMDC
                     </DropdownMenuItem>
+                  ) : (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => setUnverifyTarget({ id: d.doctorId, name: d.fullName })}
+                      >
+                        <ShieldOffIcon /> Withdraw verification
+                      </DropdownMenuItem>
+                    </>
                   )}
-                  {d.verified && (
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onSelect={() => setUnverifyTarget({ id: d.doctorId, name: d.fullName })}
-                    >
-                      <ShieldOffIcon /> Withdraw verification
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => removeDoctor(d.doctorId)}>
-                    <Trash2Icon /> Remove from this PC
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
             footer={
-              doctors.length > 0 && (
+              page && (
                 <DataTablePagination
                   page={page}
                   sizeMode={sizeMode}
@@ -331,7 +358,7 @@ export function DoctorsView() {
           <DialogHeader>
             <DialogTitle>Act on a Doctor UUID</DialogTitle>
             <DialogDescription>
-              No server doctor-list API exists yet. Enter a Doctor UUID to verify BMDC, withdraw verification, or create an independent chamber.
+              Enter a Doctor UUID directly to verify BMDC registration, withdraw verification, or create an independent chamber.
             </DialogDescription>
           </DialogHeader>
           <Field data-invalid={Boolean(manualError)}>
@@ -382,6 +409,7 @@ export function DoctorsView() {
         title={`Withdraw BMDC verification for ${unverifyTarget?.name ?? "this doctor"}?`}
         description="The doctor will become unverified, hidden from booking eligibility, and blocked from new chamber creation until verified again."
         confirmLabel="Withdraw verification"
+        isPending={unverifyDoctor.isPending}
         onConfirm={async () => {
           if (unverifyTarget) await unverifyDoctor.mutateAsync(unverifyTarget.id);
         }}

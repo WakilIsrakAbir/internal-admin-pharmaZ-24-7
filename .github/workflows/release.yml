@@ -1,0 +1,140 @@
+name: Release Desktop App
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run typecheck, lint & tests
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Resolve monotonic SemVer release version
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          TARGET_REPO: ${{ vars.RELEASE_REPO || github.repository }}
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $base = $pkg.version
+
+          $latest = $null
+          try {
+            $resp = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; "User-Agent" = "pharmaz-release-ci" } "https://api.github.com/repos/$env:TARGET_REPO/releases/latest"
+            if ($resp.tag_name) {
+              $latest = $resp.tag_name -replace '^v', ''
+            }
+          } catch {
+            Write-Host "No existing release found yet on $env:TARGET_REPO (or first release)."
+          }
+
+          function Parse-Ver([string]$v) {
+            $parts = $v.Split('.')
+            return @([int]$parts[0], [int]$parts[1], [int]$parts[2])
+          }
+          function Cmp-Ver([string]$a, [string]$b) {
+            $pa = Parse-Ver $a; $pb = Parse-Ver $b
+            for ($i = 0; $i -lt 3; $i++) {
+              if ($pa[$i] -ne $pb[$i]) { return $pa[$i].CompareTo($pb[$i]) }
+            }
+            return 0
+          }
+
+          $next = $base
+          if ($latest -and (Cmp-Ver $base $latest) -le 0) {
+            $p = Parse-Ver $latest
+            $next = "$($p[0]).$($p[1]).$($p[2] + 1)"
+          } elseif (-not $latest -and $base -eq "0.1.0") {
+            # Ensure first CI release beats locally distributed 0.1.0 updater-enabled installers.
+            $next = "0.1.1"
+          }
+
+          Write-Host "Resolved release version: $next (package.json: $base, latest release: $latest)"
+
+          # Sync version into package.json (also referenced by tauri.conf.json & next.config.ts) and Cargo.toml
+          $pkg.version = $next
+          $pkg | ConvertTo-Json -Depth 20 | Set-Content package.json -Encoding utf8
+
+          $cargo = Get-Content src-tauri/Cargo.toml -Raw
+          $cargo = $cargo -replace '(?m)^version\s*=\s*"[^"]+"', "version = `"$next`""
+          Set-Content src-tauri/Cargo.toml $cargo -Encoding utf8
+
+          $owner, $repo = $env:TARGET_REPO.Split('/')
+          $commitish = "${{ github.sha }}"
+          if ($env:TARGET_REPO -ne "${{ github.repository }}") {
+            $commitish = "main"
+            try {
+              $repoInfo = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; "User-Agent" = "pharmaz-release-ci" } "https://api.github.com/repos/$env:TARGET_REPO"
+              if ($repoInfo.default_branch) {
+                $commitish = $repoInfo.default_branch
+              }
+            } catch {
+              Write-Host "Could not query default_branch for $env:TARGET_REPO; defaulting releaseCommitish to main."
+            }
+          }
+
+          "version=$next" >> $env:GITHUB_OUTPUT
+          "owner=$owner" >> $env:GITHUB_OUTPUT
+          "repo=$repo" >> $env:GITHUB_OUTPUT
+          "commitish=$commitish" >> $env:GITHUB_OUTPUT
+
+      - name: Build, sign & publish Tauri release (installer + updater artifacts)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || 'https://api-dev.pharmaz247.com' }}
+          NEXT_PUBLIC_APP_ENV: production
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          owner: ${{ steps.version.outputs.owner }}
+          repo: ${{ steps.version.outputs.repo }}
+          tagName: v${{ steps.version.outputs.version }}
+          releaseCommitish: ${{ steps.version.outputs.commitish }}
+          releaseName: PharmaZ247 Admin v${{ steps.version.outputs.version }}
+          releaseBody: |
+            Automated Windows desktop release (`v${{ steps.version.outputs.version }}`) from commit `${{ github.sha }}`.
+            Installed desktop apps automatically detect and install this update on launch or from Preferences.
+          releaseDraft: false
+          prerelease: false
+          updaterJsonPreferNsis: true
+          args: --config src-tauri/tauri.conf.json

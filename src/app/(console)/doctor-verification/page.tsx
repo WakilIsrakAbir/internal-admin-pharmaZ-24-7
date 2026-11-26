@@ -1,13 +1,13 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import { ComingSoon } from "@/components/feedback/coming-soon";
+import { DoctorVerificationView } from "@/features/doctors/components/doctor-verification-view";
 
 export const metadata: Metadata = { title: "Doctor Verification" };
 
 export default function Page() {
   return (
-    <ComingSoon
-      href="/doctor-verification"
-      description="A verification queue endpoint is not available yet. To verify a doctor now, open Tenants → Doctors."
-    />
+    <Suspense>
+      <DoctorVerificationView />
+    </Suspense>
   );
 }

@@ -16,6 +16,15 @@ export const queryKeys = {
     all: ["admins"] as const,
     list: ["admins", "list"] as const,
   },
+  doctors: {
+    all: ["doctors"] as const,
+    list: (params: unknown) => ["doctors", "list", params] as const,
+  },
+  audit: {
+    all: ["audit"] as const,
+    actionTypes: ["audit", "action-types"] as const,
+    list: (params: unknown) => ["audit", "list", params] as const,
+  },
   masterData: {
     all: (resource: string) => ["master-data", resource] as const,
     list: (resource: string, params: ListParams) => ["master-data", resource, "list", params] as const,

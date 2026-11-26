@@ -12,21 +12,35 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useDoctorsStore } from "../doctors-store";
-import { UUID_RE, type DoctorChamber } from "../schemas";
+import { useDoctors } from "../hooks";
+import { UUID_RE, type DoctorChamber, type DoctorProfile } from "../schemas";
 import { ChamberForm } from "./chamber-form";
 
 export function CreateChamberView() {
   const searchParams = useSearchParams();
   const initialId = searchParams.get("id")?.trim() ?? "";
-  const doctors = useDoctorsStore((state) => state.doctors);
+  const localDoctors = useDoctorsStore((state) => state.doctors);
+  const remoteVerified = useDoctors({ page: 1, size: 100, verified: "verified", active: "active" });
 
   const [doctorId, setDoctorId] = useState(initialId);
   const [uuidInput, setUuidInput] = useState(initialId);
   const [uuidError, setUuidError] = useState<string | null>(null);
   const [created, setCreated] = useState<DoctorChamber[]>([]);
 
-  const selectedDoctor = doctorId ? doctors.find((d) => d.doctorId === doctorId) : undefined;
-  const verifiedDoctors = doctors.filter((d) => d.verified);
+  const remoteItems = remoteVerified.data?.items ?? [];
+  const mergedVerified: DoctorProfile[] = [...remoteItems];
+  for (const d of localDoctors) {
+    if (d.verified && d.active && !mergedVerified.some((r) => r.doctorId === d.doctorId)) {
+      mergedVerified.push({
+        ...d,
+        qualifications: d.qualifications ?? [],
+      });
+    }
+  }
+
+  const selectedDoctor =
+    (doctorId ? mergedVerified.find((d) => d.doctorId === doctorId) : undefined) ??
+    (doctorId ? localDoctors.find((d) => d.doctorId === doctorId) : undefined);
 
   function selectUuid(value: string) {
     const trimmed = value.trim();
@@ -69,15 +83,15 @@ export function CreateChamberView() {
             <CardDescription>
               {selectedDoctor
                 ? `${selectedDoctor.fullName}${selectedDoctor.bmdcRegNo ? ` · BMDC ${selectedDoctor.bmdcRegNo}` : ""}`
-                : "Choose a verified doctor from this PC or enter a verified Doctor UUID."}
+                : "Choose a verified active doctor from the platform or enter a Doctor UUID."}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
-            {verifiedDoctors.length > 0 && (
+            {mergedVerified.length > 0 && (
               <Field>
-                <FieldLabel htmlFor="chamber-doctor-select">Verified doctors on this PC</FieldLabel>
+                <FieldLabel htmlFor="chamber-doctor-select">Verified active doctors</FieldLabel>
                 <Select
-                  value={verifiedDoctors.some((d) => d.doctorId === doctorId) ? doctorId : ""}
+                  value={mergedVerified.some((d) => d.doctorId === doctorId) ? doctorId : ""}
                   onValueChange={(id) => {
                     setDoctorId(id);
                     setUuidInput(id);
@@ -88,7 +102,7 @@ export function CreateChamberView() {
                     <SelectValue placeholder="Select a verified doctor…" />
                   </SelectTrigger>
                   <SelectContent>
-                    {verifiedDoctors.map((d) => (
+                    {mergedVerified.map((d) => (
                       <SelectItem key={d.doctorId} value={d.doctorId}>
                         {d.fullName} {d.bmdcRegNo ? `(${d.bmdcRegNo})` : ""}
                       </SelectItem>

@@ -339,20 +339,46 @@ export interface DoctorChamber {
   createdAt?: string;
 }
 
+export interface DoctorListParams {
+  page: number;
+  size: number;
+  search?: string;
+  bmdcRegNo?: string;
+  specialisation?: string;
+  verified?: "all" | "verified" | "unverified";
+  active?: "all" | "active" | "inactive";
+}
+
 export interface DoctorProfile {
   doctorId: string;
   accountId?: string;
+  displayCode?: string;
   fullName: string;
   bmdcRegNo?: string;
   primarySpeciality?: string;
   additionalSpecialities: string[];
+  designation?: string;
+  formerPosition?: string;
+  degrees?: string;
+  qualifications: string[];
   attachedHospital?: string;
   phone?: string;
   email?: string;
+  address?: string;
+  gpsLat?: number;
+  gpsLng?: number;
+  notes?: string;
   photoUrl?: string;
+  experienceYears?: number;
+  feeFirstVisit?: number;
+  feeSecondVisit?: number;
+  feeReportView?: number;
+  feeAfterOneMonth?: number;
   verified: boolean;
   active: boolean;
   chambers: DoctorChamber[];
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export function parseDoctorRegister(raw: unknown): DoctorRegisterResult {
@@ -393,13 +419,14 @@ export function parseChamber(raw: unknown): DoctorChamber {
   };
 }
 
+function readStringArray(r: Json, key: string): string[] {
+  const value = pick<unknown>(r, [key]);
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.trim() !== "") : [];
+}
+
 export function parseDoctorProfile(raw: unknown): DoctorProfile {
   const r: Json = isRecord(raw) ? raw : {};
   const doctorId = readString(r, ["doctorId", "id"]) ?? "";
-  const extraRaw = pick<unknown>(r, ["additionalSpecialities"]);
-  const additionalSpecialities = Array.isArray(extraRaw)
-    ? extraRaw.filter((v): v is string => typeof v === "string")
-    : [];
   const chambersRaw = extractArray(pick(r, ["chambers"])) ?? [];
   const first = readString(r, ["firstName"]);
   const last = readString(r, ["lastName"]);
@@ -411,16 +438,32 @@ export function parseDoctorProfile(raw: unknown): DoctorProfile {
   return {
     doctorId,
     accountId: readString(r, ["accountId"]),
+    displayCode: readString(r, ["displayCode"]),
     fullName,
     bmdcRegNo: readString(r, ["bmdcRegNo"]),
     primarySpeciality: readString(r, ["primarySpeciality"]),
-    additionalSpecialities,
+    additionalSpecialities: readStringArray(r, "additionalSpecialities"),
+    designation: readString(r, ["designation"]),
+    formerPosition: readString(r, ["formerPosition"]),
+    degrees: readString(r, ["degrees"]),
+    qualifications: readStringArray(r, "qualifications"),
     attachedHospital: readString(r, ["attachedHospital"]),
     phone: readString(r, ["phone"]),
     email: readString(r, ["email"]),
+    address: readString(r, ["address"]),
+    gpsLat: readNumber(r, ["gpsLat"]),
+    gpsLng: readNumber(r, ["gpsLng"]),
+    notes: readString(r, ["notes"]),
     photoUrl: readString(r, ["photoUrl"]),
+    experienceYears: readNumber(r, ["experienceYears"]),
+    feeFirstVisit: readNumber(r, ["feeFirstVisit"]),
+    feeSecondVisit: readNumber(r, ["feeSecondVisit"]),
+    feeReportView: readNumber(r, ["feeReportView"]),
+    feeAfterOneMonth: readNumber(r, ["feeAfterOneMonth"]),
     verified: Boolean(pick(r, ["verified"])),
     active: readActive(r, true),
     chambers: chambersRaw.filter(isRecord).map(parseChamber),
+    createdAt: readString(r, ["createdAt"]),
+    updatedAt: readString(r, ["updatedAt"]),
   };
 }
