@@ -44,10 +44,20 @@ export function Facts({ children }: { children: React.ReactNode }) {
   return <dl className="grid gap-x-6 gap-y-5 @md:grid-cols-2 @3xl:grid-cols-4">{children}</dl>;
 }
 
-export function Fact({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
+export function Fact({
+  label,
+  children,
+  wide,
+  className,
+}: {
+  label: string;
+  children: React.ReactNode;
+  wide?: boolean;
+  className?: string;
+}) {
   const empty = children === undefined || children === null || children === "" || children === false;
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1", wide && "@md:col-span-2 @3xl:col-span-4")}>
+    <div className={cn("flex min-w-0 flex-col gap-1", wide && "@md:col-span-2 @3xl:col-span-4", className)}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="text-sm font-medium text-foreground">
         {empty ? <span className="font-normal text-muted-foreground">—</span> : children}

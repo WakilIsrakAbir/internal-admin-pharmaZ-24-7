@@ -12,7 +12,6 @@ import {
   PowerOffIcon,
   ShieldCheckIcon,
   StoreIcon,
-  ToggleRightIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -29,7 +28,6 @@ import {
   MainBranchFacts,
   ProvisioningTimeline,
   SuperAdminBlock,
-  TenantStatusControl,
 } from "./company-detail-cards";
 import { CompanyEditSheet } from "./company-edit-sheet";
 import { CompanyModuleSwitches, useModuleSummary } from "./company-module-switches";
@@ -172,9 +170,6 @@ function CompanyDetail({ company: c }: { company: Company }) {
         </div>
 
         <div className="flex min-w-0 flex-col gap-6">
-          <DetailCard icon={ToggleRightIcon} title="Tenant status" description="Whether the company's users can sign in.">
-            <TenantStatusControl company={c} onChange={askStatus} />
-          </DetailCard>
           <DetailCard
             icon={BoxesIcon}
             title="Module subscriptions"

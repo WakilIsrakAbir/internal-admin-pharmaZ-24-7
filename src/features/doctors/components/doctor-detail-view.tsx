@@ -17,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
 import { Copyable, DetailCard, Fact, Facts } from "@/components/data-display/detail-card";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { EmptyState } from "@/components/feedback/empty-state";
@@ -102,9 +101,10 @@ export function DoctorDetailView() {
     return (
       <>
         <PageHeader back={BACK} title={<Skeleton className="h-7 w-64" />} meta={<Skeleton className="h-4 w-72" />} />
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="flex flex-col gap-6">
           <Skeleton className="h-72 rounded-xl" />
-          <Skeleton className="h-44 rounded-xl" />
+          <Skeleton className="h-40 rounded-xl" />
+          <Skeleton className="h-32 rounded-xl" />
         </div>
       </>
     );
@@ -158,11 +158,6 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor & Partial<DoctorPro
   const [confirmUnverify, setConfirmUnverify] = useState(false);
 
   const busy = verifyDoctor.isPending || unverifyDoctor.isPending;
-
-  function onToggleVerify(next: boolean) {
-    if (next) void verifyDoctor.mutateAsync(d.doctorId).catch(() => {});
-    else setConfirmUnverify(true);
-  }
 
   const timeline = [
     {
@@ -258,193 +253,153 @@ function DoctorDetail({ doctor: d }: { doctor: TrackedDoctor & Partial<DoctorPro
         }
       />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="flex min-w-0 flex-col gap-6">
-          <DetailCard icon={StethoscopeIcon} title="Doctor profile" description="Platform doctor registry details.">
-            <Facts>
-              <Fact label="Full name">{d.fullName}</Fact>
-              <Fact label="BMDC reg. no.">{d.bmdcRegNo && <span className="font-mono text-[13px]">{d.bmdcRegNo}</span>}</Fact>
-              <Fact label="Primary speciality">{d.primarySpeciality}</Fact>
-              <Fact label="Attached hospital">{d.attachedHospital}</Fact>
-              {d.designation && <Fact label="Designation">{d.designation}</Fact>}
-              {d.degrees && <Fact label="Degrees">{d.degrees}</Fact>}
-              {d.experienceYears !== undefined && (
-                <Fact label="Experience">{`${formatNumber(d.experienceYears)} years`}</Fact>
-              )}
-              {d.formerPosition && <Fact label="Former position">{d.formerPosition}</Fact>}
-              <Fact label="Mobile">{d.phone && <span className="tabular-nums">{d.phone}</span>}</Fact>
-              <Fact label="Email">{mailLink(d.email)}</Fact>
-              <Fact label="Additional specialities" wide>
-                {d.additionalSpecialities.length > 0 ? d.additionalSpecialities.join(", ") : undefined}
-              </Fact>
-              {d.qualifications && d.qualifications.length > 0 && (
-                <Fact label="Qualifications" wide>
-                  {d.qualifications.join(", ")}
-                </Fact>
-              )}
-              {d.address && (
-                <Fact label="Address" wide>
-                  {d.address}
-                </Fact>
-              )}
-              {d.notes && (
-                <Fact label="Notes" wide>
-                  {d.notes}
-                </Fact>
-              )}
-              <Fact label="Doctor ID" wide>
-                <Copyable value={d.doctorId} label="doctor ID" />
-              </Fact>
-              {d.accountId && (
-                <Fact label="Account ID" wide>
-                  <Copyable value={d.accountId} label="account ID" />
-                </Fact>
-              )}
-              {(d.createdAt || d.updatedAt) && (
-                <Fact label="Registered / Updated" wide>
-                  {[
-                    d.createdAt ? `Created ${formatBdDateTimeLong(d.createdAt)}` : null,
-                    d.updatedAt ? `Updated ${formatBdDateTimeLong(d.updatedAt)}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Fact>
-              )}
-            </Facts>
-          </DetailCard>
-
-          <DetailCard
-            icon={BuildingIcon}
-            title="Independent chambers"
-            description="Create independent practice chambers for this doctor (server does not expose a chamber list endpoint yet)."
-            action={
-              d.verified && d.active && (
-                <Button variant="outline" size="sm" asChild>
-                  <Link href={`/doctors/chamber?id=${encodeURIComponent(d.doctorId)}`}>
-                    <PlusIcon data-icon="inline-start" />
-                    Add chamber
-                  </Link>
-                </Button>
-              )
-            }
-          >
-            {!d.verified ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm">
-                <span className="flex items-center gap-2">
-                  <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
-                  Verify BMDC registration before creating an independent chamber.
-                </span>
-                <Button size="sm" disabled={busy} onClick={() => void verifyDoctor.mutateAsync(d.doctorId).catch(() => {})}>
-                  <ShieldCheckIcon data-icon="inline-start" />
-                  Verify BMDC
-                </Button>
-              </div>
-            ) : !d.active ? (
-              <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                This doctor account is inactive; independent chambers require an active verified doctor.
-              </div>
-            ) : d.chambers.length === 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                <span>No chambers created on this PC yet.</span>
-                <Button variant="outline" size="sm" asChild>
-                  <Link href={`/doctors/chamber?id=${encodeURIComponent(d.doctorId)}`}>
-                    <PlusIcon data-icon="inline-start" />
-                    Create chamber
-                  </Link>
-                </Button>
-              </div>
-            ) : (
-              <ul className="divide-y rounded-lg border">
-                {d.chambers.map((c) => (
-                  <li key={c.id} className="flex flex-col gap-1 p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-foreground">{c.name}</span>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        {c.consultationType && <StatusBadge tone="neutral" dot={false}>{c.consultationType}</StatusBadge>}
-                        {c.practiceType && <StatusBadge tone="brand" dot={false}>{c.practiceType}</StatusBadge>}
-                        {c.sessionCount !== undefined && (
-                          <span className="tabular-nums">{formatNumber(c.sessionCount)} sessions</span>
-                        )}
-                      </div>
-                    </div>
-                    {(c.address || c.room || c.phone || c.feeFirstVisit !== undefined) && (
-                      <p className="text-xs text-muted-foreground">
-                        {[
-                          c.address,
-                          c.room ? `Room ${c.room}` : null,
-                          c.phone,
-                          c.feeFirstVisit !== undefined ? `First visit ৳${formatNumber(c.feeFirstVisit)}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
+      <div className="flex flex-col gap-6">
+        <DetailCard icon={StethoscopeIcon} title="Doctor profile" description="Platform doctor registry details.">
+          <Facts>
+            <Fact label="Full name">{d.fullName}</Fact>
+            <Fact label="BMDC reg. no.">{d.bmdcRegNo && <span className="font-mono text-[13px]">{d.bmdcRegNo}</span>}</Fact>
+            <Fact label="Primary speciality">{d.primarySpeciality}</Fact>
+            <Fact label="Attached hospital">{d.attachedHospital}</Fact>
+            <Fact label="Mobile">{d.phone && <span className="tabular-nums">{d.phone}</span>}</Fact>
+            <Fact label="Email">{mailLink(d.email)}</Fact>
+            <Fact label="Additional specialities" className="@md:col-span-2">
+              {d.additionalSpecialities.length > 0 ? d.additionalSpecialities.join(", ") : undefined}
+            </Fact>
+            {d.designation && <Fact label="Designation">{d.designation}</Fact>}
+            {d.degrees && <Fact label="Degrees">{d.degrees}</Fact>}
+            {d.experienceYears !== undefined && (
+              <Fact label="Experience">{`${formatNumber(d.experienceYears)} years`}</Fact>
             )}
-          </DetailCard>
+            {d.formerPosition && <Fact label="Former position">{d.formerPosition}</Fact>}
+            {d.qualifications && d.qualifications.length > 0 && (
+              <Fact label="Qualifications" wide>
+                {d.qualifications.join(", ")}
+              </Fact>
+            )}
+            {d.address && (
+              <Fact label="Address" wide>
+                {d.address}
+              </Fact>
+            )}
+            {d.notes && (
+              <Fact label="Notes" wide>
+                {d.notes}
+              </Fact>
+            )}
+            <Fact label="Doctor ID" className="@md:col-span-2">
+              <Copyable value={d.doctorId} label="doctor ID" />
+            </Fact>
+            {d.accountId && (
+              <Fact label="Account ID" className="@md:col-span-2">
+                <Copyable value={d.accountId} label="account ID" />
+              </Fact>
+            )}
+            {(d.createdAt || d.updatedAt) && (
+              <Fact label="Registered / Updated" wide>
+                {[
+                  d.createdAt ? `Created ${formatBdDateTimeLong(d.createdAt)}` : null,
+                  d.updatedAt ? `Updated ${formatBdDateTimeLong(d.updatedAt)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Fact>
+            )}
+          </Facts>
+        </DetailCard>
 
-          <DetailCard icon={HistoryIcon} title="Onboarding" description="Three-step platform doctor flow.">
-            <ol className="flex flex-col gap-5">
-              {timeline.map((step, index) => (
-                <li key={step.title} className="relative flex gap-3">
-                  {index < timeline.length - 1 && (
-                    <span aria-hidden className="absolute top-6 -bottom-5 left-[11px] w-px bg-border" />
+        <DetailCard
+          icon={BuildingIcon}
+          title="Independent chambers"
+          description="Create independent practice chambers for this doctor (server does not expose a chamber list endpoint yet)."
+          action={
+            d.verified &&
+            d.active && (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/doctors/chamber?id=${encodeURIComponent(d.doctorId)}`}>
+                  <PlusIcon data-icon="inline-start" />
+                  Add chamber
+                </Link>
+              </Button>
+            )
+          }
+        >
+          {!d.verified ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4 text-sm">
+              <span className="flex items-center gap-2">
+                <ShieldAlertIcon className="size-4 shrink-0 text-warning" />
+                Verify BMDC registration before creating an independent chamber.
+              </span>
+              <Button size="sm" disabled={busy} onClick={() => void verifyDoctor.mutateAsync(d.doctorId).catch(() => {})}>
+                <ShieldCheckIcon data-icon="inline-start" />
+                Verify BMDC
+              </Button>
+            </div>
+          ) : !d.active ? (
+            <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+              This doctor account is inactive; independent chambers require an active verified doctor.
+            </div>
+          ) : d.chambers.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+              <span>No chambers created on this PC yet.</span>
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/doctors/chamber?id=${encodeURIComponent(d.doctorId)}`}>
+                  <PlusIcon data-icon="inline-start" />
+                  Create chamber
+                </Link>
+              </Button>
+            </div>
+          ) : (
+            <ul className="grid gap-3 md:grid-cols-2">
+              {d.chambers.map((c) => (
+                <li key={c.id} className="flex flex-col gap-1 rounded-lg border p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-foreground">{c.name}</span>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      {c.consultationType && <StatusBadge tone="neutral" dot={false}>{c.consultationType}</StatusBadge>}
+                      {c.practiceType && <StatusBadge tone="brand" dot={false}>{c.practiceType}</StatusBadge>}
+                      {c.sessionCount !== undefined && (
+                        <span className="tabular-nums">{formatNumber(c.sessionCount)} sessions</span>
+                      )}
+                    </div>
+                  </div>
+                  {(c.address || c.room || c.phone || c.feeFirstVisit !== undefined) && (
+                    <p className="text-xs text-muted-foreground">
+                      {[
+                        c.address,
+                        c.room ? `Room ${c.room}` : null,
+                        c.phone,
+                        c.feeFirstVisit !== undefined ? `First visit ৳${formatNumber(c.feeFirstVisit)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                   )}
-                  <span
-                    className={cn(
-                      "z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 bg-card",
-                      step.done ? "border-success text-success" : "border-border text-muted-foreground",
-                    )}
-                  >
-                    {step.done ? <CheckIcon className="size-3.5" strokeWidth={3} /> : <span className="size-1.5 rounded-full bg-current" />}
-                  </span>
-                  <span className="flex min-w-0 flex-col pt-0.5">
-                    <span className="text-sm font-medium">{step.title}</span>
-                    {step.detail && <span className="text-xs break-all text-muted-foreground">{step.detail}</span>}
-                  </span>
                 </li>
               ))}
-            </ol>
-          </DetailCard>
-        </div>
+            </ul>
+          )}
+        </DetailCard>
 
-        <div className="flex min-w-0 flex-col gap-6">
-          <DetailCard
-            icon={ShieldCheckIcon}
-            title="BMDC verification"
-            description="Unlocks independent chambers and booking eligibility."
-          >
-            <div className="flex flex-col gap-3">
-              <label
-                htmlFor="doctor-bmdc-verified"
-                className={cn(
-                  "flex cursor-pointer items-center justify-between gap-4 rounded-lg px-4 py-3 ring-1 ring-inset",
-                  d.verified ? "bg-success/10 ring-success/25" : "bg-muted ring-border",
-                )}
-              >
-                <span className="flex items-center gap-2.5">
-                  <span className={cn("size-2.5 rounded-full", d.verified ? "bg-success" : "bg-muted-foreground")} />
-                  <span className={cn("text-base font-semibold", d.verified ? "text-success" : "text-muted-foreground")}>
-                    {d.verified ? "Verified" : "Unverified"}
-                  </span>
+        <DetailCard icon={HistoryIcon} title="Onboarding" description="Three-step platform doctor flow.">
+          <ol className="grid gap-4 md:grid-cols-3">
+            {timeline.map((step) => (
+              <li key={step.title} className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3.5">
+                <span
+                  className={cn(
+                    "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 bg-card",
+                    step.done ? "border-success text-success" : "border-border text-muted-foreground",
+                  )}
+                >
+                  {step.done ? <CheckIcon className="size-3.5" strokeWidth={3} /> : <span className="size-1.5 rounded-full bg-current" />}
                 </span>
-                <Switch
-                  id="doctor-bmdc-verified"
-                  checked={d.verified}
-                  disabled={busy}
-                  onCheckedChange={onToggleVerify}
-                />
-              </label>
-              <p className="text-xs text-muted-foreground">
-                {d.verified
-                  ? "Doctor is BMDC verified and can have independent chambers created."
-                  : "Doctor cannot have independent chambers created until BMDC registration is verified."}
-              </p>
-            </div>
-          </DetailCard>
-        </div>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-sm font-medium">{step.title}</span>
+                  {step.detail && <span className="text-xs break-all text-muted-foreground">{step.detail}</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </DetailCard>
       </div>
 
       <ConfirmDialog

@@ -1,12 +1,10 @@
 "use client";
 
 import { CheckIcon, ShieldCheckIcon } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
 import { Copyable, DetailCard, Fact, Facts, mailLink } from "@/components/data-display/detail-card";
 import { StatusBadge } from "@/components/feedback/status-badge";
 import { useGeoNames } from "@/features/geography/hooks";
 import { formatBdDateTimeLong, formatDate, initials } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { currencyLabel, type Company } from "../schemas";
 import { DgdaBadge } from "./dgda-badge";
 
@@ -128,32 +126,5 @@ export function ProvisioningTimeline({ company }: { company: Company }) {
         </li>
       ))}
     </ol>
-  );
-}
-
-export function TenantStatusControl({ company, onChange }: { company: Company; onChange: (active: boolean) => void }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <label
-        htmlFor="tenant-status"
-        className={cn(
-          "flex cursor-pointer items-center justify-between gap-4 rounded-lg px-4 py-3 ring-1 ring-inset",
-          company.active ? "bg-success/10 ring-success/25" : "bg-muted ring-border",
-        )}
-      >
-        <span className="flex items-center gap-2.5">
-          <span className={cn("size-2.5 rounded-full", company.active ? "bg-success" : "bg-muted-foreground")} />
-          <span className={cn("text-base font-semibold", company.active ? "text-success" : "text-muted-foreground")}>
-            {company.active ? "Active" : "Inactive"}
-          </span>
-        </span>
-        <Switch id="tenant-status" checked={company.active} onCheckedChange={onChange} />
-      </label>
-      <p className="text-xs text-muted-foreground">
-        {company.active
-          ? "Users of this company can sign in and use PharmaZ247."
-          : "Users of this company can't sign in. Their data is kept."}
-      </p>
-    </div>
   );
 }
