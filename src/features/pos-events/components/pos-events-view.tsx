@@ -133,9 +133,9 @@ export function PosEventsView() {
         }
       />
 
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <div ref={tableRef}>
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
+          <div ref={tableRef} className="flex min-h-0 flex-1 flex-col">
           <DataTable
             columns={columns}
             rows={data?.items}

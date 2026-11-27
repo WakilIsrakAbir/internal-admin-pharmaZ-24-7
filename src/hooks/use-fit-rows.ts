@@ -9,15 +9,73 @@ const FALLBACK_FOOTER_HEIGHT = 49;
 export const MIN_FIT_ROWS = 5;
 export const MAX_FIT_ROWS = 100;
 
-/** How many rows of `rowHeight` fit in `available` pixels (at least 5, at most 100). */
-export function fitRows(available: number, rowHeight: number): number {
-  if (!Number.isFinite(available) || rowHeight <= 0) return MIN_FIT_ROWS;
-  return Math.min(MAX_FIT_ROWS, Math.max(MIN_FIT_ROWS, Math.floor(available / rowHeight)));
+/** How many rows of `rowHeight` fit in `available` pixels (clamped to `[min, max]`). */
+export function fitRows(available: number, rowHeight: number, min = MIN_FIT_ROWS, max = MAX_FIT_ROWS): number {
+  if (!Number.isFinite(available) || rowHeight <= 0) return min;
+  return Math.min(max, Math.max(min, Math.floor(available / rowHeight)));
+}
+
+function availableBelowTop(element: HTMLElement, main: HTMLElement, content: HTMLElement | null): number {
+  const top = element.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+  const paddingBottom = content ? parseFloat(getComputedStyle(content).paddingBottom) || 0 : 0;
+  return main.clientHeight - top - paddingBottom - 2; // 2px: container frame borders
 }
 
 /** First guess before the table is on screen: window height minus the usual chrome above/below it. */
 function estimate() {
   return typeof window === "undefined" ? 10 : fitRows(window.innerHeight - 330, FALLBACK_ROW_HEIGHT);
+}
+
+/**
+ * Number of rows that fit inside a non-table container (such as Overview's Recent companies list)
+ * between the container's top and the bottom of `<main>`, clamped to `[min, max]`.
+ */
+export function useFitAreaRows({
+  min = MIN_FIT_ROWS,
+  max = MAX_FIT_ROWS,
+  fallbackRowHeight = FALLBACK_ROW_HEIGHT,
+  itemSelector = "li",
+}: {
+  min?: number;
+  max?: number;
+  fallbackRowHeight?: number;
+  itemSelector?: string;
+} = {}) {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [rows, setRows] = useState(min);
+  const rowHeight = useRef<number | null>(null);
+  const ref = useCallback((node: HTMLElement | null) => setElement(node), []);
+
+  useEffect(() => {
+    const main = element?.closest("main");
+    if (!element || !main) return;
+    const content = main.firstElementChild as HTMLElement | null;
+    let frame = 0;
+
+    const measure = () => {
+      const firstItem = element.querySelector(itemSelector);
+      if (rowHeight.current === null && firstItem) {
+        const measured = firstItem.getBoundingClientRect().height;
+        if (measured > 0) rowHeight.current = measured;
+      }
+      const available = availableBelowTop(element, main, content);
+      setRows(fitRows(available, rowHeight.current ?? fallbackRowHeight, min, max));
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+
+    schedule();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(main);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [element, fallbackRowHeight, itemSelector, max, min]);
+
+  return [rows, ref] as const;
 }
 
 /**
@@ -45,11 +103,9 @@ export function useFitRows() {
       if (rowHeight.current === null && bodyRows.length > 0) {
         rowHeight.current = Math.max(...bodyRows.map((row) => row.getBoundingClientRect().height));
       }
-      const top = element.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
-      const paddingBottom = content ? parseFloat(getComputedStyle(content).paddingBottom) || 0 : 0;
       const head = element.querySelector("thead")?.getBoundingClientRect().height || FALLBACK_HEAD_HEIGHT;
       const footer = element.querySelector("[data-slot=pagination]")?.getBoundingClientRect().height || FALLBACK_FOOTER_HEIGHT;
-      const available = main.clientHeight - top - paddingBottom - head - footer - 2; // 2px: table frame borders
+      const available = availableBelowTop(element, main, content) - head - footer;
       setRows(fitRows(available, rowHeight.current ?? FALLBACK_ROW_HEIGHT));
     };
     const schedule = () => {

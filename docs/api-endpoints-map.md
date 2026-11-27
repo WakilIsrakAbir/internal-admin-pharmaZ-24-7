@@ -64,7 +64,7 @@ List platform doctors, create doctor accounts, verify/unverify BMDC registration
 | `PATCH` | `/api/v1/platform/doctors/{id}/verify` | Verify a doctor's BMDC registration |
 | `PATCH` | `/api/v1/platform/doctors/{id}/unverify` | Withdraw a doctor's BMDC verification |
 
-**Folder:** [`src/features/doctors/`](../src/features/doctors) · [`src/app/(console)/doctors/`](../src/app/%28console%29/doctors) · [`src/app/(console)/doctor-verification/`](../src/app/%28console%29/doctor-verification)
+**Folder:** [`src/features/doctors/`](../src/features/doctors) · [`src/app/(console)/doctors/`](../src/app/%28console%29/doctors) · [`src/app/(console)/doctor-verification/`](../src/app/%28console%29/doctor-verification) (`Soon`)
 
 ---
 

@@ -119,6 +119,7 @@ export const navigation: NavGroup[] = [
         href: "/doctor-verification",
         icon: BadgeCheckIcon,
         description: "Verify or withdraw BMDC doctor registrations",
+        badge: "Soon",
       },
       {
         title: "Notifications",

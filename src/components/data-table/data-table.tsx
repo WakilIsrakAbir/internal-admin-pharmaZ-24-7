@@ -58,17 +58,17 @@ export function DataTable<T>({
   footer,
   className,
 }: DataTableProps<T>) {
-  const frame = cn("relative overflow-hidden rounded-lg border bg-card", className);
+  const frame = cn("relative flex flex-1 flex-col overflow-hidden rounded-lg border bg-card", className);
 
   if (isLoading) return <TableSkeleton columns={Math.min(columns.length, 6)} />;
   if (error && !rows?.length) {
     return (
-      <div className={frame}>
+      <div className={cn(frame, "justify-center")}>
         <ErrorState error={error} onRetry={onRetry} />
       </div>
     );
   }
-  if (!rows?.length) return <div className={frame}>{empty}</div>;
+  if (!rows?.length) return <div className={cn(frame, "justify-center")}>{empty}</div>;
 
   const selectable = selection ? rows.filter((row) => selection.isSelectable?.(row) ?? true) : [];
   const selectedOnPage = selectable.filter((row) => selection?.selected.has(getRowId(row)));
@@ -100,73 +100,75 @@ export function DataTable<T>({
           <div className="h-full w-1/3 animate-[progress_1.1s_ease-in-out_infinite] bg-primary" />
         </div>
       )}
-      <Table>
-        <TableHeader className="bg-muted/40">
-          <TableRow className="hover:bg-transparent">
-            {selection && (
-              <TableHead className="w-10 pl-4">
-                <Checkbox
-                  aria-label="Select all rows on this page"
-                  checked={allSelected ? true : someSelected ? "indeterminate" : false}
-                  onCheckedChange={(checked) => toggleAll(checked === true)}
-                  disabled={selectable.length === 0}
-                />
-              </TableHead>
-            )}
-            {columns.map((column, index) => (
-              <TableHead
-                key={column.id}
-                className={cn(
-                  "h-9 text-xs font-medium tracking-wide text-muted-foreground uppercase",
-                  index === 0 && !selection && "pl-4",
-                  column.className,
-                )}
-              >
-                {column.header}
-              </TableHead>
-            ))}
-            {rowActions && <TableHead className="w-12 pr-4" aria-label="Actions" />}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => {
-            const id = getRowId(row);
-            const isSelected = selection?.selected.has(id) ?? false;
-            return (
-              <TableRow
-                key={id}
-                data-state={isSelected ? "selected" : undefined}
-                className={cn("group/row", onRowClick && "cursor-pointer", isSelected && "bg-primary/5")}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-              >
-                {selection && (
-                  <TableCell className="w-10 pl-4" onClick={(event) => event.stopPropagation()}>
-                    <Checkbox
-                      aria-label="Select row"
-                      checked={isSelected}
-                      disabled={!(selection.isSelectable?.(row) ?? true)}
-                      onCheckedChange={(checked) => toggleOne(row, checked === true)}
-                    />
-                  </TableCell>
-                )}
-                {columns.map((column, index) => (
-                  <TableCell
-                    key={column.id}
-                    className={cn("py-2.5", index === 0 && !selection && "pl-4", column.className)}
-                  >
-                    {column.cell(row)}
-                  </TableCell>
-                ))}
-                {rowActions && (
-                  <TableCell className="w-12 pr-4 text-right" onClick={(event) => event.stopPropagation()}>
-                    {rowActions(row)}
-                  </TableCell>
-                )}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      <div className="flex-1">
+        <Table className={footer ? "border-b" : undefined}>
+          <TableHeader className="bg-muted/40">
+            <TableRow className="hover:bg-transparent">
+              {selection && (
+                <TableHead className="w-10 pl-4">
+                  <Checkbox
+                    aria-label="Select all rows on this page"
+                    checked={allSelected ? true : someSelected ? "indeterminate" : false}
+                    onCheckedChange={(checked) => toggleAll(checked === true)}
+                    disabled={selectable.length === 0}
+                  />
+                </TableHead>
+              )}
+              {columns.map((column, index) => (
+                <TableHead
+                  key={column.id}
+                  className={cn(
+                    "h-9 text-xs font-medium tracking-wide text-muted-foreground uppercase",
+                    index === 0 && !selection && "pl-4",
+                    column.className,
+                  )}
+                >
+                  {column.header}
+                </TableHead>
+              ))}
+              {rowActions && <TableHead className="w-12 pr-4" aria-label="Actions" />}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => {
+              const id = getRowId(row);
+              const isSelected = selection?.selected.has(id) ?? false;
+              return (
+                <TableRow
+                  key={id}
+                  data-state={isSelected ? "selected" : undefined}
+                  className={cn("group/row", onRowClick && "cursor-pointer", isSelected && "bg-primary/5")}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                >
+                  {selection && (
+                    <TableCell className="w-10 pl-4" onClick={(event) => event.stopPropagation()}>
+                      <Checkbox
+                        aria-label="Select row"
+                        checked={isSelected}
+                        disabled={!(selection.isSelectable?.(row) ?? true)}
+                        onCheckedChange={(checked) => toggleOne(row, checked === true)}
+                      />
+                    </TableCell>
+                  )}
+                  {columns.map((column, index) => (
+                    <TableCell
+                      key={column.id}
+                      className={cn("py-2.5", index === 0 && !selection && "pl-4", column.className)}
+                    >
+                      {column.cell(row)}
+                    </TableCell>
+                  ))}
+                  {rowActions && (
+                    <TableCell className="w-12 pr-4 text-right" onClick={(event) => event.stopPropagation()}>
+                      {rowActions(row)}
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
       {footer}
     </div>
   );

@@ -21,7 +21,7 @@
 | [Part 2](#part-2--administration-platform-admins) | Administration → Platform Admins | `/admins`, `/overview` | `Platform Admin Management` | 1 | Bearer JWT (read-only) |
 | [Part 3](#part-3--administration-audit-log) | Administration → Audit Log | `/audit-log` (+ company detail link) | `Platform Administration` | 2 | Bearer JWT |
 | [Part 4](#part-4--tenants-companies--modules) | Tenants → Companies & Modules | `/companies`, `/companies/new`, `/companies/detail`, `/overview` | `Platform Administration` | 8 | Bearer JWT |
-| [Part 5](#part-5--tenants--operations-doctors-verification--chambers) | Tenants → Doctors & Operations → Doctor Verification | `/doctors`, `/doctors/new`, `/doctors/detail`, `/doctors/chamber`, `/doctor-verification` | `Platform — Doctors`, `Onboarding`, `Verification` | 5 | Bearer JWT (`multipart/form-data` on create) |
+| [Part 5](#part-5--tenants-doctors-verification--chambers) | Tenants → Doctors | `/doctors`, `/doctors/new`, `/doctors/detail`, `/doctors/chamber` | `Platform — Doctors`, `Onboarding`, `Verification` | 5 | Bearer JWT (`multipart/form-data` on create) |
 | [Part 6](#part-6--master-data-dosage-forms--units) | Master Data → Dosage Forms & Units | `/master-data/dosage-forms`, `/master-data/units` | `Platform — Master Data Lookups` | 8 | Bearer JWT |
 | [Part 7](#part-7--master-data-manufacturers) | Master Data → Manufacturers | `/master-data/manufacturers` | `Platform — Manufacturers` | 7 | Bearer JWT |
 | [Part 8](#part-8--master-data-lab-tests) | Master Data → Lab Tests | `/master-data/lab-tests` | `Platform — Lab Tests` | 6 | Bearer JWT |
@@ -30,8 +30,9 @@
 | [Part 11](#part-11--operations-notifications) | Operations → Notifications | `/notifications` | `Notifications (Internal)` | 1 | Bearer JWT |
 | [Part 12](#part-12--offline-helpers--tauri-sandbox) | Coordinates, Fonts & Build Security | Onboarding / Chamber forms, CSP & HTTP scope | Local only | — | None |
 
-> **Sidebar item marked `Soon` (no dedicated backend management API):**
+> **Sidebar items marked `Soon` (`ComingSoon` placeholder):**
 > - **Tenants → Module Catalog** (`/modules`, [`navigation.ts:69`](../src/config/navigation.ts#L69)) — placeholder page only; the live read-only `GET /platform/modules` catalog is used inside Company onboarding, Company detail switches, and Overview.
+> - **Operations → Doctor Verification** (`/doctor-verification`, [`navigation.ts:122`](../src/config/navigation.ts#L122)) — placeholder page marked `Soon`; doctor BMDC verification actions run inside **Tenants → Doctors** and Doctor Detail.
 
 ---
 
@@ -102,18 +103,18 @@ Screen / Component ─▶ Hook (TanStack Query) ─▶ features/<area>/api.ts �
 
 ---
 
-## Part 5 — Tenants & Operations: Doctors, Verification & Chambers
+## Part 5 — Tenants: Doctors, Verification & Chambers
 
 **Tags:** `Platform — Doctors`, `Platform — Doctor Onboarding`, `Platform — Doctor Verification` (5 endpoints)  
-**Routes:** `/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`, `/doctor-verification`  
-**Purpose:** Live server directory of platform doctors, BMDC verification queue (`Operations → Doctor Verification`), doctor account onboarding (`multipart/form-data` with JSON `doctor` part + optional `photo`), BMDC verification/withdrawal, and independent chamber creation (verified, active doctors only). Note that locally created chambers are still merged from [`doctors-store.ts`](../src/features/doctors/doctors-store.ts) because no `GET /platform/doctors/{id}/chambers` endpoint exists in Swagger.
+**Routes:** `/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=` (`Operations → Doctor Verification` `/doctor-verification` is marked `Soon`)  
+**Purpose:** Live server directory of platform doctors (`Tenants → Doctors`), doctor account onboarding (`multipart/form-data` with JSON `doctor` part + optional `photo`), BMDC verification/withdrawal (from Doctors row actions & Doctor detail), and independent chamber creation (verified, active doctors only). Note that locally created chambers are still merged from [`doctors-store.ts`](../src/features/doctors/doctors-store.ts) because no `GET /platform/doctors/{id}/chambers` endpoint exists in Swagger.
 
 | Method | Path | API Function | Hook | Screen / Action |
 |---|---|---|---|---|
-| `GET` | [`/platform/doctors`](../src/lib/http/endpoints.ts#L66) | [`doctors/api.ts:25`](../src/features/doctors/api.ts#L25) `doctorsApi.list` | [`doctors/hooks.ts:11`](../src/features/doctors/hooks.ts#L11) `useDoctors`, [`#L24`](../src/features/doctors/hooks.ts#L24) `useDoctorById` | Doctors list ([`doctors-view.tsx:61`](../src/features/doctors/components/doctors-view.tsx#L61)), Doctor Verification queue ([`doctor-verification-view.tsx:49`](../src/features/doctors/components/doctor-verification-view.tsx#L49)), Doctor detail ([`doctor-detail-view.tsx:83`](../src/features/doctors/components/doctor-detail-view.tsx#L83)), Chamber target picker ([`create-chamber-view.tsx`](../src/features/doctors/components/create-chamber-view.tsx)) |
+| `GET` | [`/platform/doctors`](../src/lib/http/endpoints.ts#L66) | [`doctors/api.ts:25`](../src/features/doctors/api.ts#L25) `doctorsApi.list` | [`doctors/hooks.ts:11`](../src/features/doctors/hooks.ts#L11) `useDoctors`, [`#L24`](../src/features/doctors/hooks.ts#L24) `useDoctorById` | Doctors list ([`doctors-view.tsx:48`](../src/features/doctors/components/doctors-view.tsx#L48)), Doctor detail ([`doctor-detail-view.tsx:83`](../src/features/doctors/components/doctor-detail-view.tsx#L83)), Chamber target picker ([`create-chamber-view.tsx`](../src/features/doctors/components/create-chamber-view.tsx)) |
 | `POST` | [`/platform/doctors`](../src/lib/http/endpoints.ts#L66) | [`doctors/api.ts:46`](../src/features/doctors/api.ts#L46) `doctorsApi.create` | [`doctors/hooks.ts:52`](../src/features/doctors/hooks.ts#L52) `useCreateDoctor` | Onboard doctor ([`onboard-doctor-view.tsx:87`](../src/features/doctors/components/onboard-doctor-view.tsx#L87)) |
-| `PATCH` | [`/platform/doctors/{id}/verify`](../src/lib/http/endpoints.ts#L68) | [`doctors/api.ts:52`](../src/features/doctors/api.ts#L52) `doctorsApi.verify` | [`doctors/hooks.ts:69`](../src/features/doctors/hooks.ts#L69) `useVerifyDoctor` | Doctors list ([`doctors-view.tsx:68`](../src/features/doctors/components/doctors-view.tsx#L68)), Verification queue ([`doctor-verification-view.tsx:56`](../src/features/doctors/components/doctor-verification-view.tsx#L56)), Doctor detail ([`doctor-detail-view.tsx:84`](../src/features/doctors/components/doctor-detail-view.tsx#L84), `#L156`), Chamber quick-verify ([`chamber-form.tsx:58`](../src/features/doctors/components/chamber-form.tsx#L58)) |
-| `PATCH` | [`/platform/doctors/{id}/unverify`](../src/lib/http/endpoints.ts#L69) | [`doctors/api.ts:57`](../src/features/doctors/api.ts#L57) `doctorsApi.unverify` | [`doctors/hooks.ts:83`](../src/features/doctors/hooks.ts#L83) `useUnverifyDoctor` | Doctors list (`doctors-view.tsx:69`), Verification queue (`doctor-verification-view.tsx:57`), Doctor detail (`doctor-detail-view.tsx:157`) |
+| `PATCH` | [`/platform/doctors/{id}/verify`](../src/lib/http/endpoints.ts#L68) | [`doctors/api.ts:52`](../src/features/doctors/api.ts#L52) `doctorsApi.verify` | [`doctors/hooks.ts:69`](../src/features/doctors/hooks.ts#L69) `useVerifyDoctor` | Doctors list ([`doctors-view.tsx:55`](../src/features/doctors/components/doctors-view.tsx#L55)), Doctor detail ([`doctor-detail-view.tsx:84`](../src/features/doctors/components/doctor-detail-view.tsx#L84), `#L156`), Chamber quick-verify ([`chamber-form.tsx:58`](../src/features/doctors/components/chamber-form.tsx#L58)) |
+| `PATCH` | [`/platform/doctors/{id}/unverify`](../src/lib/http/endpoints.ts#L69) | [`doctors/api.ts:57`](../src/features/doctors/api.ts#L57) `doctorsApi.unverify` | [`doctors/hooks.ts:83`](../src/features/doctors/hooks.ts#L83) `useUnverifyDoctor` | Doctors list ([`doctors-view.tsx:56`](../src/features/doctors/components/doctors-view.tsx#L56)), Doctor detail (`doctor-detail-view.tsx:157`) |
 | `POST` | [`/platform/doctors/{id}/chambers`](../src/lib/http/endpoints.ts#L67) | [`doctors/api.ts:62`](../src/features/doctors/api.ts#L62) `doctorsApi.createChamber` | [`doctors/hooks.ts:97`](../src/features/doctors/hooks.ts#L97) `useCreateChamber` | Create independent chamber ([`chamber-form.tsx:57`](../src/features/doctors/components/chamber-form.tsx#L57)) |
 
 ---
@@ -212,5 +213,5 @@ Screen / Component ─▶ Hook (TanStack Query) ─▶ features/<area>/api.ts �
 1. **Removed deprecated Admin write APIs:** Removed `POST /platform/admins` and `PATCH /platform/admins/{id}/deactivate` across [`endpoints.ts`](../src/lib/http/endpoints.ts), [`src/features/admins/`](../src/features/admins), [`admins-view.tsx`](../src/features/admins/components/admins-view.tsx), deleted `create-admin-dialog.tsx`, and synced mocks/tests to Swagger (`Startup seeder only`, read-only `GET /platform/admins`).
 2. **Removed unlisted external OpenStreetMap calls:** Removed `place-search.ts` (`nominatim.openstreetmap.org`), Leaflet tile fetching (`tile.openstreetmap.org`), and external CSP hosts from [`tauri.conf.json`](../src-tauri/tauri.conf.json); replaced [`location-picker.tsx`](../src/components/forms/location-picker.tsx) with offline coordinate & Google Maps URL parsing.
 3. **Implemented 3 new Swagger APIs (`GET /platform/doctors`, `GET /platform/audit`, `GET /platform/audit/action-types`):**
-   - Connected **Tenants → Doctors** (`/doctors`), **Operations → Doctor Verification** (`/doctor-verification`, promoted from `Soon` to live queue), Doctor detail & Chamber target picker to live `GET /platform/doctors`.
+   - Connected **Tenants → Doctors** (`/doctors`, with Companies-style header), Doctor detail & Chamber target picker to live `GET /platform/doctors`; kept **Operations → Doctor Verification** (`/doctor-verification`) as a `Soon` placeholder.
    - Built **Administration → Audit Log** (`/audit-log`, [`src/features/audit/`](../src/features/audit)) with dynamic action-type filtering, BD date range, sort options, field-level change diff modal, and deep-link from Company Detail pages.

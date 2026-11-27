@@ -15,6 +15,8 @@ describe("fitRows", () => {
     expect(fitRows(-200, 45)).toBe(5);
     expect(fitRows(99_999, 45)).toBe(100);
     expect(fitRows(Number.NaN, 45)).toBe(5);
+    expect(fitRows(200, 61, 6, 12)).toBe(6);
+    expect(fitRows(9999, 61, 6, 12)).toBe(12);
   });
 });
 

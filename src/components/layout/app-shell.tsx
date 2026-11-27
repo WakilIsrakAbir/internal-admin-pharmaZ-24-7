@@ -21,7 +21,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             it. Without it they stretch the document, and scrollIntoView/focus shift the whole shell. */}
         <main className="relative min-h-0 flex-1 overflow-y-auto bg-canvas">
           {/* Padding must match PageHeader's sticky bleed (-mx/-mt). */}
-          <div className="mx-auto w-full max-w-[1440px] px-4 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</div>
+          <div className="flex min-h-full w-full flex-col px-4 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</div>
         </main>
       </div>
       <MobileNav />

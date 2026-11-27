@@ -157,7 +157,7 @@ Where: `src/features/pos-events/` (screen: **Operations → POS Events**).
 
 ### Doctors (`Platform — Doctors`, `Doctor Onboarding`, `Doctor Verification`)
 
-- **UI placement:** **Tenants → Doctors** (`/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`) and **Operations → Doctor Verification** (`/doctor-verification`) load live doctors via `GET /platform/doctors`, while locally created chambers remain cached in `doctors-store.ts` because no `GET /doctors/{id}/chambers` endpoint exists.
+- **UI placement:** **Tenants → Doctors** (`/doctors`, `/doctors/new`, `/doctors/detail?id=`, `/doctors/chamber?id=`) loads live doctors via `GET /platform/doctors` and handles onboarding, BMDC verification (`verify`/`unverify`), and chambers, while **Operations → Doctor Verification** (`/doctor-verification`) shows the `Coming soon` placeholder (`Soon`). Locally created chambers remain cached in `doctors-store.ts` because no `GET /doctors/{id}/chambers` endpoint exists.
 
 | Method / path | Request | Response |
 |---|---|---|

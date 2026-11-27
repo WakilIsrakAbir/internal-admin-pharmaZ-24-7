@@ -4,11 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  BadgeCheckIcon,
   BuildingIcon,
   EllipsisIcon,
   PlusIcon,
-  RotateCcwIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
   SquareArrowOutUpRightIcon,
@@ -17,24 +15,13 @@ import {
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
 import { DataTable, type DataTableColumn } from "@/components/data-table/data-table";
 import { DataTablePagination } from "@/components/data-table/data-table-pagination";
 import { DataTableToolbar } from "@/components/data-table/data-table-toolbar";
@@ -48,7 +35,7 @@ import { useFitRows } from "@/hooks/use-fit-rows";
 import { useListParams } from "@/hooks/use-list-params";
 import { formatDate, initials, pluralize } from "@/lib/format";
 import { useDoctors, useUnverifyDoctor, useVerifyDoctor } from "../hooks";
-import { UUID_RE, type DoctorProfile } from "../schemas";
+import type { DoctorProfile } from "../schemas";
 
 type VerifiedFilter = "all" | "verified" | "unverified";
 
@@ -68,66 +55,11 @@ export function DoctorsView() {
   const verifyDoctor = useVerifyDoctor();
   const unverifyDoctor = useUnverifyDoctor();
 
-  const [lookupOpen, setLookupOpen] = useState(false);
-  const [manualId, setManualId] = useState("");
-  const [manualError, setManualError] = useState<string | null>(null);
   const [unverifyTarget, setUnverifyTarget] = useState<{ id: string; name: string } | null>(null);
 
   const page = doctors.data;
   const hasFilters =
     Boolean(params.search?.trim()) || verifiedFilter !== "all" || (params.status ?? "all") !== "all";
-
-  function validateManualId(): string | null {
-    const id = manualId.trim();
-    if (!id) {
-      setManualError("Enter a Doctor UUID.");
-      return null;
-    }
-    if (!UUID_RE.test(id)) {
-      setManualError("Enter a valid UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).");
-      return null;
-    }
-    setManualError(null);
-    return id;
-  }
-
-  async function handleLookupVerify() {
-    const id = validateManualId();
-    if (!id) return;
-    try {
-      await verifyDoctor.mutateAsync(id);
-      setLookupOpen(false);
-      setManualId("");
-      router.push(`/doctors/detail?id=${encodeURIComponent(id)}`);
-    } catch {
-      // Toast handled by hook
-    }
-  }
-
-  function handleLookupChamber() {
-    const id = validateManualId();
-    if (!id) return;
-    const match = page?.items.find((d) => d.doctorId === id);
-    if (match && !match.verified) {
-      setManualError("This doctor is unverified. Verify BMDC registration first.");
-      return;
-    }
-    if (match && !match.active) {
-      setManualError("This doctor account is inactive.");
-      return;
-    }
-    setLookupOpen(false);
-    setManualId("");
-    router.push(`/doctors/chamber?id=${encodeURIComponent(id)}`);
-  }
-
-  function handleLookupUnverify() {
-    const id = validateManualId();
-    if (!id) return;
-    const match = page?.items.find((d) => d.doctorId === id);
-    setLookupOpen(false);
-    setUnverifyTarget({ id, name: match?.fullName ?? id });
-  }
 
   const columns: DataTableColumn<DoctorProfile>[] = [
     {
@@ -150,31 +82,31 @@ export function DoctorsView() {
           </div>
         </div>
       ),
-      className: "w-full max-w-0",
+      className: "w-full max-w-0 pr-6",
     },
     {
       id: "speciality",
       header: "Speciality",
       cell: (d) => (
-        <div className="flex min-w-0 flex-col">
+        <div className="flex max-w-56 flex-col xl:max-w-72">
           <span className="truncate text-foreground">{d.primarySpeciality || "—"}</span>
           {d.attachedHospital && (
             <span className="truncate text-xs text-muted-foreground">{d.attachedHospital}</span>
           )}
         </div>
       ),
-      className: "hidden md:table-cell",
+      className: "hidden max-w-60 pr-6 md:table-cell xl:max-w-76",
     },
     {
       id: "contact",
       header: "Contact",
       cell: (d) => (
-        <div className="flex min-w-0 flex-col">
+        <div className="flex max-w-52 flex-col">
           <span className="tabular-nums text-foreground">{d.phone || "—"}</span>
           {d.email && <span className="truncate text-xs text-muted-foreground">{d.email}</span>}
         </div>
       ),
-      className: "hidden lg:table-cell",
+      className: "hidden max-w-56 pr-6 lg:table-cell",
     },
     {
       id: "verified",
@@ -207,28 +139,12 @@ export function DoctorsView() {
         description="Doctors registered on the PharmaZ247 platform: onboarding, BMDC verification and independent chambers."
         meta={page?.total != null && <span>{pluralize(page.total, "doctor", "doctors")}</span>}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={() => void doctors.refetch()} disabled={doctors.isFetching}>
-              <RotateCcwIcon data-icon="inline-start" className={doctors.isFetching ? "animate-spin" : undefined} />
-              Refresh
-            </Button>
-            <Button variant="outline" asChild>
-              <Link href="/doctor-verification">
-                <BadgeCheckIcon data-icon="inline-start" />
-                Verification queue
-              </Link>
-            </Button>
-            <Button variant="outline" onClick={() => setLookupOpen(true)}>
-              <ShieldCheckIcon data-icon="inline-start" />
-              Act on UUID
-            </Button>
-            <Button asChild>
-              <Link href="/doctors/new">
-                <PlusIcon data-icon="inline-start" />
-                Onboard doctor
-              </Link>
-            </Button>
-          </div>
+          <Button asChild>
+            <Link href="/doctors/new">
+              <PlusIcon data-icon="inline-start" />
+              Onboard doctor
+            </Link>
+          </Button>
         }
         toolbar={
           <DataTableToolbar>
@@ -258,8 +174,8 @@ export function DoctorsView() {
         }
       />
 
-      <div className="flex flex-col gap-3">
-        <div ref={tableRef}>
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <div ref={tableRef} className="flex min-h-0 flex-1 flex-col">
           <DataTable
             columns={columns}
             rows={page?.items}
@@ -352,55 +268,6 @@ export function DoctorsView() {
           />
         </div>
       </div>
-
-      <Dialog open={lookupOpen} onOpenChange={setLookupOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Act on a Doctor UUID</DialogTitle>
-            <DialogDescription>
-              Enter a Doctor UUID directly to verify BMDC registration, withdraw verification, or create an independent chamber.
-            </DialogDescription>
-          </DialogHeader>
-          <Field data-invalid={Boolean(manualError)}>
-            <FieldLabel htmlFor="lookup-doctor-uuid">Doctor UUID</FieldLabel>
-            <Input
-              id="lookup-doctor-uuid"
-              value={manualId}
-              onChange={(e) => {
-                setManualId(e.target.value);
-                if (manualError) setManualError(null);
-              }}
-              placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-              className="font-mono text-xs"
-              aria-invalid={Boolean(manualError)}
-            />
-            <FieldDescription>Independent chambers can only be created for verified, active doctors.</FieldDescription>
-            {manualError && <FieldError errors={[{ message: manualError }]} />}
-          </Field>
-          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              className="text-destructive"
-              disabled={verifyDoctor.isPending || unverifyDoctor.isPending}
-              onClick={handleLookupUnverify}
-            >
-              <ShieldOffIcon data-icon="inline-start" />
-              Unverify
-            </Button>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={handleLookupChamber}>
-                <BuildingIcon data-icon="inline-start" />
-                Create chamber
-              </Button>
-              <Button type="button" disabled={verifyDoctor.isPending} onClick={() => void handleLookupVerify()}>
-                {verifyDoctor.isPending ? <Spinner data-icon="inline-start" /> : <ShieldCheckIcon data-icon="inline-start" />}
-                Verify BMDC
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <ConfirmDialog
         open={Boolean(unverifyTarget)}
