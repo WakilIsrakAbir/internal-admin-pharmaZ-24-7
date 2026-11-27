@@ -13,6 +13,7 @@ describe("DataTable layout", () => {
         columns={[{ id: "name", header: "Name", cell: (r: { id: string; name: string }) => r.name }]}
         rows={[{ id: "1", name: "Alpha" }]}
         getRowId={(r) => r.id}
+        tableClassName="table-fixed"
         empty={<div>Empty</div>}
         footer={<div data-testid="pager">Footer</div>}
       />,
@@ -20,9 +21,11 @@ describe("DataTable layout", () => {
 
     const frame = container.firstElementChild as HTMLElement;
     const tableWrapper = frame.firstElementChild as HTMLElement;
+    const table = container.querySelector("table");
     expect(frame.className).toContain("flex-1");
     expect(frame.className).toContain("flex-col");
     expect(tableWrapper.className).toContain("flex-1");
+    expect(table?.className).toContain("table-fixed");
     expect(screen.getByTestId("pager")).toBeTruthy();
   });
 });

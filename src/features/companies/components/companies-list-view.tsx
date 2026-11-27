@@ -58,8 +58,7 @@ export function CompaniesListView() {
           <span className="truncate font-mono text-xs text-muted-foreground">{c.tenantCode ?? "—"}</span>
         </div>
       ),
-      // Takes the remaining width; long names truncate instead of widening the table.
-      className: "w-full max-w-0",
+      className: "pr-6",
     },
     {
       id: "superAdmin",
@@ -68,26 +67,31 @@ export function CompaniesListView() {
         c.superAdmin ? (
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-foreground">{c.superAdmin.name || "—"}</span>
-            {c.superAdmin.phone && <span className="text-xs text-muted-foreground tabular-nums">{c.superAdmin.phone}</span>}
+            {c.superAdmin.phone && <span className="truncate text-xs text-muted-foreground tabular-nums">{c.superAdmin.phone}</span>}
           </div>
         ) : (
           <span className="text-muted-foreground">—</span>
         ),
-      className: "hidden md:table-cell",
+      className: "hidden pr-6 md:table-cell md:w-[24%] xl:w-[19%]",
     },
-    { id: "dgda", header: "DGDA licence", cell: (c) => <DgdaBadge license={c.dgda} />, className: "hidden w-40 lg:table-cell" },
+    {
+      id: "dgda",
+      header: "DGDA licence",
+      cell: (c) => <DgdaBadge license={c.dgda} />,
+      className: "hidden pr-6 lg:table-cell lg:w-[15%] xl:w-[14%]",
+    },
     {
       id: "modules",
       header: "Modules",
       cell: (c) => formatNumber(c.modules.length),
-      className: "hidden w-24 tabular-nums xl:table-cell",
+      className: "hidden pr-6 tabular-nums xl:table-cell xl:w-[9%]",
     },
-    { id: "status", header: "Status", cell: (c) => <ActiveBadge active={c.active} />, className: "w-28" },
+    { id: "status", header: "Status", cell: (c) => <ActiveBadge active={c.active} />, className: "w-28 pr-4 xl:w-[10%]" },
     {
       id: "created",
       header: "Onboarded",
       cell: (c) => formatDate(c.createdAt),
-      className: "hidden w-32 text-muted-foreground tabular-nums sm:table-cell",
+      className: "hidden w-32 text-muted-foreground tabular-nums sm:table-cell xl:w-[12%]",
     },
   ];
 
@@ -142,6 +146,7 @@ export function CompaniesListView() {
           columns={columns}
           rows={rows}
           getRowId={(c) => c.id}
+          tableClassName="table-fixed"
           isLoading={companies.isLoading}
           isFetching={companies.isFetching && !companies.isLoading}
           error={companies.error}

@@ -7,7 +7,7 @@
 //   node scripts/sync-http-scope.mjs          -> uses .env.production(.local)
 //   node scripts/sync-http-scope.mjs --dev    -> uses .env.development(.local)
 
-import { writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import nextEnv from "@next/env";
@@ -54,3 +54,13 @@ const target = join(root, "src-tauri", "capabilities", "http-api.json");
 mkdirSync(dirname(target), { recursive: true });
 writeFileSync(target, JSON.stringify(capability, null, 2) + "\n");
 console.log(`[sync-http-scope] HTTP scope -> ${origin}/* (${dev ? "development" : "production"})`);
+
+// Next.js webpack persistent cache can reuse stale Tailwind CSS if globals.css is untouched;
+// bumping mtime forces @tailwindcss/postcss to rescan updated TSX classes without altering git.
+if (!dev) {
+  const globalsCss = join(root, "src", "app", "globals.css");
+  if (existsSync(globalsCss)) {
+    const now = new Date();
+    utimesSync(globalsCss, now, now);
+  }
+}

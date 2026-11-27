@@ -19,9 +19,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* `relative`: makes main the containing block of absolutely positioned descendants (e.g. the
             hidden inputs Radix renders for checkboxes and selects) so they scroll and clip inside
             it. Without it they stretch the document, and scrollIntoView/focus shift the whole shell. */}
-        <main className="relative min-h-0 flex-1 overflow-y-auto bg-canvas">
+        <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-canvas">
           {/* Padding must match PageHeader's sticky bleed (-mx/-mt). */}
-          <div className="flex min-h-full w-full flex-col px-4 py-4 sm:px-6 sm:py-6 lg:px-8">{children}</div>
+          <div className="flex w-full grow shrink-0 flex-col px-4 pt-4 pb-2 sm:px-6 sm:pt-6 sm:pb-2.5 lg:px-8">{children}</div>
         </main>
       </div>
       <MobileNav />

@@ -82,31 +82,31 @@ export function DoctorsView() {
           </div>
         </div>
       ),
-      className: "w-full max-w-0 pr-6",
+      className: "pr-6",
     },
     {
       id: "speciality",
       header: "Speciality",
       cell: (d) => (
-        <div className="flex max-w-56 flex-col xl:max-w-72">
+        <div className="flex min-w-0 flex-col">
           <span className="truncate text-foreground">{d.primarySpeciality || "—"}</span>
           {d.attachedHospital && (
             <span className="truncate text-xs text-muted-foreground">{d.attachedHospital}</span>
           )}
         </div>
       ),
-      className: "hidden max-w-60 pr-6 md:table-cell xl:max-w-76",
+      className: "hidden pr-6 md:table-cell md:w-[24%] lg:w-[22%] xl:w-[19%]",
     },
     {
       id: "contact",
       header: "Contact",
       cell: (d) => (
-        <div className="flex max-w-52 flex-col">
-          <span className="tabular-nums text-foreground">{d.phone || "—"}</span>
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate tabular-nums text-foreground">{d.phone || "—"}</span>
           {d.email && <span className="truncate text-xs text-muted-foreground">{d.email}</span>}
         </div>
       ),
-      className: "hidden max-w-56 pr-6 lg:table-cell",
+      className: "hidden pr-6 lg:table-cell lg:w-[24%] xl:w-[21%]",
     },
     {
       id: "verified",
@@ -116,19 +116,19 @@ export function DoctorsView() {
           {d.verified ? "Verified" : "Unverified"}
         </StatusBadge>
       ),
-      className: "w-32",
+      className: "w-28 pr-4 xl:w-[10%]",
     },
     {
       id: "active",
       header: "Account",
       cell: (d) => <ActiveBadge active={d.active} />,
-      className: "hidden w-28 sm:table-cell",
+      className: "hidden w-24 pr-4 sm:table-cell xl:w-[9%]",
     },
     {
       id: "created",
       header: "Registered",
       cell: (d) => formatDate(d.createdAt ?? d.updatedAt),
-      className: "hidden w-32 text-muted-foreground tabular-nums xl:table-cell",
+      className: "hidden w-28 text-muted-foreground tabular-nums xl:table-cell xl:w-[11%]",
     },
   ];
 
@@ -180,6 +180,7 @@ export function DoctorsView() {
             columns={columns}
             rows={page?.items}
             getRowId={(d) => d.doctorId}
+            tableClassName="table-fixed"
             isLoading={doctors.isLoading}
             isFetching={doctors.isFetching && !doctors.isLoading}
             error={doctors.error}

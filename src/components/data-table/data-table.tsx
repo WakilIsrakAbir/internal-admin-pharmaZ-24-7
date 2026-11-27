@@ -36,6 +36,7 @@ export interface DataTableProps<T> {
   /** Trailing cell per row (action menu). */
   rowActions?: (row: T) => React.ReactNode;
   footer?: React.ReactNode;
+  tableClassName?: string;
   className?: string;
 }
 
@@ -56,6 +57,7 @@ export function DataTable<T>({
   selection,
   rowActions,
   footer,
+  tableClassName,
   className,
 }: DataTableProps<T>) {
   const frame = cn("relative flex flex-1 flex-col overflow-hidden rounded-lg border bg-card", className);
@@ -101,7 +103,7 @@ export function DataTable<T>({
         </div>
       )}
       <div className="flex-1">
-        <Table className={footer ? "border-b" : undefined}>
+        <Table className={cn(footer && "border-b", tableClassName)}>
           <TableHeader className="bg-muted/40">
             <TableRow className="hover:bg-transparent">
               {selection && (
