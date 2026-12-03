@@ -14,6 +14,7 @@ import {
   Settings2Icon,
   ShieldUserIcon,
   StethoscopeIcon,
+  TabletsIcon,
   type LucideIcon,
 } from "lucide-react";
 
@@ -60,6 +61,12 @@ export const navigation: NavGroup[] = [
         href: "/doctors",
         icon: StethoscopeIcon,
         description: "Onboard doctors, verify BMDC and create chambers",
+      },
+      {
+        title: "Medicine",
+        href: "/medicines",
+        icon: TabletsIcon,
+        description: "National medicine master catalogue and pricing",
       },
       {
         title: "Module Catalog",

@@ -1,7 +1,7 @@
 # API Endpoints & Folder Map
 
 Central endpoint definitions: [`src/lib/http/endpoints.ts`](../src/lib/http/endpoints.ts) · HTTP client: [`src/lib/http/client.ts`](../src/lib/http/client.ts)  
-Total used: **46** PharmaZ247 Internal Admin endpoints (`100%` matching `/api-docs/internal-admin`) · **0** extra backend endpoints · **0** external network hosts.
+Total used: **50** PharmaZ247 Internal Admin endpoints (`100%` matching `/api-docs/internal-admin`) · **0** extra backend endpoints · **0** external network hosts.
 
 ---
 
@@ -164,3 +164,13 @@ Create notifications in the tenant inbox. Requires platform JWT.
 ## Offline Location Coordinates
 
 - **Offline location coordinates:** Pasted Google Maps links and `lat, lng` coordinates are parsed strictly offline (`parseCoordinates`) with zero external map or search API calls — [`src/components/forms/`](../src/components/forms) · [`src/lib/geo/`](../src/lib/geo)
+
+
+### Platform — Medicine Master (`GET` & `PUT` only · 4 endpoints)
+
+| Method | Path | Feature module / screen |
+|---|---|---|
+| `GET` | `/api/v1/platform/master-data/medicines` | `src/features/medicines` · **Tenants → Medicine** (`/medicines`) |
+| `GET` | `/api/v1/platform/master-data/medicines/{id}` | `src/features/medicines` · **Medicine Detail** (`/medicines/detail?id=…`) & inline edit pre-fill |
+| `PUT` | `/api/v1/platform/master-data/medicines/{id}` | `src/features/medicines` · Shared `MedicineEditSheet` (opened inline from list row or from detail page) |
+| `GET` | `/api/v1/platform/master-data/medicines/{id}/history` | `src/features/medicines` · **Medicine Detail** (`/medicines/detail?id=…`) integrated paginated **Change history** section + diff modal |

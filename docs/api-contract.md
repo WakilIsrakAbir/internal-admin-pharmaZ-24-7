@@ -1,7 +1,7 @@
 # PharmaZ247 platform API: contract used by the desktop app
 
 Source: the OpenAPI spec published by the backend at `https://api-dev.pharmaz247.com/api-docs/internal-admin`
-(PharmAid360 API v1.0.0, synced on 2026-11-26). The app uses all **46** Internal Admin endpoints (`0` extra, `0` unused).
+(PharmAid360 API v1.0.0, synced on 2026-11-26; Medicine Master synced 2026-12-03). The app uses all **50** Internal Admin endpoints (`0` extra, `0` unused).
 `src/test/endpoint-coverage.test.ts` checks that every endpoint is called, with nothing outside the official spec and the right
 authentication scheme on each. `scripts/mock-api.mjs` reproduces this contract for offline work.
 
@@ -179,3 +179,90 @@ selected company with `companyId` and `type: GENERAL`.
 **Open question for the backend:** the description says "the caller supplies `companyId` and `userId`".
 Does a notification with only `companyId` reach the company's users, or is `userId` required? The
 admin API has no endpoint that lists a company's users.
+
+
+---
+
+## 9. Platform — Medicine Master (`2026-12-03`)
+
+Confirmed directly from the OpenAPI spec (`https://api-dev.pharmaz247.com/api-docs/internal-admin`). **Strictly `GET` and `PUT` only** (`POST`, `PATCH`, and `DELETE` are not exposed). Requires a platform JWT (`SYSTEM_ADMIN`). Total documented official endpoints: **50**.
+
+### Endpoints
+
+| Method | Path | Purpose | Query / Path Parameters | Response (`unwrapEnvelope`) |
+|---|---|---|---|---|
+| `GET` | `/api/v1/platform/master-data/medicines` | List medicines (national catalogue) | `q` (brand or generic name), `dosageForm` (exact), `manufacturer`, `isActive` (`true`/`false`), `page` (0-based, default `0`), `size` (default `25`), `sort` (`property:direction`, omit for default `productName` ascending or `q` relevance) | `Page<MedicineMasterResponse>` |
+| `GET` | `/api/v1/platform/master-data/medicines/{id}` | Get medicine by ID (all master fields + pricing; used for detail page & edit pre-fill) | Path: `id` (`uuid`) | `MedicineMasterResponse` |
+| `PUT` | `/api/v1/platform/master-data/medicines/{id}` | Full replacement of all master fields (null/omitted optional fields clear stored value) | Path: `id` (`uuid`); Body: `PlatformUpdateMedicineMasterRequest` | `PlatformMasterDataUpdateResponseMedicineMasterResponse` (`{ item, changed, change }`) |
+| `GET` | `/api/v1/platform/master-data/medicines/{id}/history` | Paginated platform-admin change history, newest first | Path: `id` (`uuid`); Query: `page` (default `0`), `size` (default `20`) | `Page<MasterDataChangeHistoryResponse>` |
+
+### Request & Response DTOs
+
+```ts
+// MedicineMasterResponse (list & detail)
+interface MedicineMasterResponse {
+  id: string; // UUID
+  category: "allopathic" | "herbal" | null;
+  productName: string; // brand / trade name
+  genericName: string;
+  strength: string | null;
+  dosageForm: string | null;
+  packSize: string | null;
+  manufacturer: string;
+  darNo: string | null;
+  barcode: string | null; // EAN-13
+  maximumRetailPrice: number | null; // Reference MRP in BDT
+  stripPrice: number | null; // Reference strip price in BDT
+  packPrice: number | null; // Reference pack price in BDT
+  active: boolean;
+  controlled: boolean; // DGDA controlled substance ('CD' badge)
+  createdAt: string; // ISO-8601
+  updatedAt: string; // ISO-8601
+  coldChainRequired: boolean | null;
+}
+
+// PUT /api/v1/platform/master-data/medicines/{id}
+interface PlatformUpdateMedicineMasterRequest {
+  category?: "allopathic" | "herbal" | null;
+  productName: string; // required, max 255
+  manufacturer: string; // required, max 255
+  genericName: string; // required, max 1000
+  strength?: string | null; // max 500
+  dosageForm?: string | null; // max 100
+  packSize?: string | null; // max 50
+  darNo?: string | null; // max 50
+  barcode?: string | null; // max 13 (EAN-13 check digit + uniqueness checked when changed)
+  maximumRetailPrice?: number | null; // >= 0; changing re-prices company products matching previous/empty MRP
+  stripPrice?: number | null; // >= 0
+  packPrice?: number | null; // >= 0
+  active: boolean; // required
+  controlled: boolean; // required
+}
+
+interface MasterDataFieldChange {
+  field: string; // camelCase API field name
+  before: unknown; // JsonNode
+  after: unknown; // JsonNode
+}
+
+interface MasterDataChangeHistoryResponse {
+  id: string; // History entry UUID
+  changes: MasterDataFieldChange[];
+  productsRepriced: number; // integer count of linked pharmacy products re-priced
+  changedBy: string; // Platform admin UUID
+  changedByName: string | null;
+  changedAt: string; // ISO-8601
+}
+
+interface MedicineMasterUpdateResult {
+  item: MedicineMasterResponse;
+  changed: boolean; // false when no fields changed
+  change: MasterDataChangeHistoryResponse | null;
+}
+```
+
+### Error Responses on `PUT`
+
+- `400`: Field-level validation errors (`error.fields`), including invalid EAN-13 `barcode`.
+- `404`: `MEDICINE_MASTER_NOT_FOUND` (field `id`).
+- `409`: `MEDICINE_MASTER_BARCODE_EXISTS` (field `barcode`) or `MEDICINE_MASTER_DUPLICATE_ITEM` (fields `productName` / `manufacturer` / `genericName` / `strength` / `dosageForm`).

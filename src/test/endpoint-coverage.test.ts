@@ -63,6 +63,11 @@ const OFFICIAL: [string, string][] = [
   // Platform — POS Offline Events
   ["GET", "/api/v1/platform/pos/offline-events"],
   ["GET", "/api/v1/platform/pos/offline-events/{id}"],
+  // Platform — Medicine Master
+  ["GET", "/api/v1/platform/master-data/medicines"],
+  ["GET", "/api/v1/platform/master-data/medicines/{id}"],
+  ["PUT", "/api/v1/platform/master-data/medicines/{id}"],
+  ["GET", "/api/v1/platform/master-data/medicines/{id}/history"],
 ];
 
 /**
@@ -115,6 +120,7 @@ describe("endpoint coverage", () => {
     const { notificationsApi } = await import("@/features/notifications/api");
     const { doctorsApi } = await import("@/features/doctors/api");
     const { emptyDoctorRegister, emptyChamberCreate } = await import("@/features/doctors/schemas");
+    const { medicinesApi } = await import("@/features/medicines/api");
     const { useSessionStore } = await import("@/features/auth/session-store");
     // Registers the session's token provider with the HTTP client, as the app does at start-up.
     await import("@/features/auth/session");
@@ -163,6 +169,26 @@ describe("endpoint coverage", () => {
     await doctorsApi.verify("d1");
     await doctorsApi.createChamber("d1", { ...emptyChamberCreate, name: "Main Chamber" });
     await doctorsApi.unverify("d1");
+
+    await medicinesApi.list({ page: 1, size: 25, status: "all", sort: "productName:asc" });
+    await medicinesApi.get("med-1");
+    await medicinesApi.update("med-1", {
+      category: "allopathic",
+      productName: "Napa",
+      manufacturer: "Beximco",
+      genericName: "Paracetamol",
+      strength: "500 mg",
+      dosageForm: "Tablet",
+      packSize: "10 x 10",
+      darNo: "",
+      barcode: "",
+      maximumRetailPrice: "12",
+      stripPrice: "",
+      packPrice: "",
+      active: true,
+      controlled: false,
+    });
+    await medicinesApi.history("med-1", 1, 20);
 
     const unknown = sent.filter((call) => !toTemplate(call.method, call.path)).map((c) => `${c.method} ${c.path}`);
     expect(unknown, "calls outside the official endpoint list").toEqual([]);

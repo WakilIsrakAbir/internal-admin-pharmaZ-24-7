@@ -168,6 +168,71 @@ const labTests = [
   ["Dengue NS1 Antigen", "dengue ns1", "DOCTOR_ADDED"], ["Fasting Blood Sugar", "fbs glucose", "SEEDED"],
 ].map(([name, searchAliases, source], i) => ({ id: uuid(), name, searchAliases, active: i !== 9, source, createdByDoctorId: null, createdBy: null, createdByCompanyId: null, createdAt: daysAgo(200 - i * 10), updatedAt: daysAgo(i * 5), deleted: false }));
 
+const medicines = [
+  ["allopathic", "Napa", "Paracetamol", "500 mg", "Tablet", "10 x 10", "Beximco Pharmaceuticals Ltd.", "039-0012-021", "8941100500019", 12, 12, 120, true, false],
+  ["allopathic", "Napa Extra", "Paracetamol + Caffeine", "500 mg + 65 mg", "Tablet", "10 x 10", "Beximco Pharmaceuticals Ltd.", "039-0015-021", "8941100500026", 25, 25, 250, true, false],
+  ["allopathic", "Seclo", "Omeprazole", "20 mg", "Capsule", "10 x 10", "Square Pharmaceuticals Ltd.", "014-0102-020", "8941100600016", 60, 60, 600, true, false],
+  ["allopathic", "Sergel", "Esomeprazole", "20 mg", "Capsule", "10 x 14", "Healthcare Pharmaceuticals Ltd.", "241-0088-020", "8941100700013", 98, 98, 980, true, false],
+  ["allopathic", "Monas", "Montelukast", "10 mg", "Tablet", "3 x 10", "ACME Laboratories Ltd.", "088-0341-021", "8941100800010", 175, 175, 525, true, false],
+  ["allopathic", "Fexo", "Fexofenadine Hydrochloride", "120 mg", "Tablet", "5 x 10", "Square Pharmaceuticals Ltd.", "014-0512-022", "8941100900017", 90, 90, 450, true, false],
+  ["allopathic", "Tufnil", "Tolfenamic Acid", "200 mg", "Tablet", "5 x 10", "Eskayef Pharmaceuticals Ltd.", "177-0221-019", "8941101000013", 100, 100, 500, true, false],
+  ["allopathic", "Rivotril", "Clonazepam", "0.5 mg", "Tablet", "3 x 10", "Radiant Pharmaceuticals Ltd.", "310-0019-021", "8941101100010", 85, 85, 255, true, true],
+  ["allopathic", "Maxpro", "Esomeprazole", "40 mg", "Tablet", "5 x 10", "Renata Limited", "012-0774-022", "8941101200017", 100, 100, 500, true, false],
+  ["allopathic", "Cef-3", "Cefixime Trihydrate", "200 mg", "Capsule", "2 x 7", "Square Pharmaceuticals Ltd.", "014-0811-020", "8941101300014", 245, 245, 490, true, false],
+  ["allopathic", "Napa Syrup", "Paracetamol", "120 mg / 5 ml", "Syrup", "60 ml Bottle", "Beximco Pharmaceuticals Ltd.", "039-0013-021", null, 35, null, 35, true, false],
+  ["allopathic", "Bextram Gold", "Multivitamin & Multimineral", null, "Tablet", "30's Pot", "Beximco Pharmaceuticals Ltd.", "039-0901-022", null, 390, null, 390, true, false],
+  ["herbal", "Cinkara", "Polyherbal Tonic", "450 ml", "Syrup", "450 ml Bottle", "Hamdard Laboratories (Waqf) Bangladesh", "HD-0012-018", null, 240, null, 240, true, false],
+  ["allopathic", "Azithrocin", "Azithromycin", "500 mg", "Tablet", "2 x 6", "Beximco Pharmaceuticals Ltd.", "039-0420-019", null, 210, 210, 420, false, false],
+].map(([category, productName, genericName, strength, dosageForm, packSize, manufacturer, darNo, barcode, maximumRetailPrice, stripPrice, packPrice, active, controlled], i) => ({
+  id: uuid(),
+  category,
+  productName,
+  genericName,
+  strength,
+  dosageForm,
+  packSize,
+  manufacturer,
+  darNo,
+  barcode,
+  maximumRetailPrice,
+  stripPrice,
+  packPrice,
+  active,
+  controlled,
+  coldChainRequired: null,
+  createdAt: daysAgo(120 - i * 4),
+  updatedAt: daysAgo(i),
+}));
+
+const medicineHistory = new Map(
+  medicines.map((m, i) => [
+    m.id,
+    i < 5
+      ? [
+          {
+            id: uuid(),
+            changes: [
+              { field: "maximumRetailPrice", before: Math.max(1, (m.maximumRetailPrice ?? 10) - 2), after: m.maximumRetailPrice },
+              { field: "darNo", before: null, after: m.darNo },
+            ],
+            productsRepriced: i % 2 === 0 ? 18 + i * 3 : 0,
+            changedBy: admins[i % admins.length].id,
+            changedByName: `${admins[i % admins.length].firstName} ${admins[i % admins.length].lastName}`.trim(),
+            changedAt: daysAgo(i),
+          },
+          {
+            id: uuid(),
+            changes: [{ field: "strength", before: m.strength ? m.strength.toLowerCase() : null, after: m.strength }],
+            productsRepriced: 0,
+            changedBy: admins[0].id,
+            changedByName: `${admins[0].firstName} ${admins[0].lastName}`.trim(),
+            changedAt: daysAgo(i + 6),
+          },
+        ]
+      : [],
+  ]),
+);
+
 const doctors = Array.from({ length: 12 }, (_, i) => ({
   accountId: uuid(),
   doctorId: uuid(),
@@ -932,6 +997,147 @@ route("GET", "/platform/pos/offline-events/:id", "bearer", ({ params, query }) =
   const companyId = query.get("companyId");
   const event = posEvents.find((e) => e.id === params.id && (!companyId || e.companyId === companyId));
   return event ? ok(event) : fail(404, "POS_EVENT_NOT_FOUND", "POS offline event not found");
+});
+
+// Platform — Medicine Master (GET & PUT only, Bearer)
+const MEDICINE_EDIT_FIELDS = [
+  "category", "productName", "manufacturer", "genericName", "strength", "dosageForm",
+  "packSize", "darNo", "barcode", "maximumRetailPrice", "stripPrice", "packPrice", "active", "controlled",
+];
+function validEan13(code) {
+  if (!/^\d{13}$/.test(code)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(code[i]) * (i % 2 === 0 ? 1 : 3);
+  return (10 - (sum % 10)) % 10 === Number(code[12]);
+}
+const optStr = (v) => (blank(v) ? null : String(v).trim());
+const optNum = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
+
+route("GET", "/platform/master-data/medicines", "bearer", ({ query }) => {
+  const term = (query.get("q") ?? "").toLowerCase().trim();
+  const dosageForm = (query.get("dosageForm") ?? "").toLowerCase().trim();
+  const manufacturer = (query.get("manufacturer") ?? "").toLowerCase().trim();
+  const isActive = boolParam(query, "isActive");
+  const rawSort = query.get("sort");
+  const ALLOWED_MEDICINE_SORTS = new Set(["productName", "genericName", "updatedAt", "createdAt"]);
+  let sortField = "productName";
+  let dir = 1;
+  if (rawSort !== null && rawSort !== "") {
+    const parts = rawSort.split(":");
+    const [field, direction] = parts;
+    if (
+      parts.length !== 2 ||
+      !ALLOWED_MEDICINE_SORTS.has(field) ||
+      !["asc", "desc"].includes(String(direction).toLowerCase())
+    ) {
+      return fail(400, "INVALID_SORT", "Invalid sort parameter");
+    }
+    sortField = field;
+    dir = direction.toLowerCase() === "desc" ? -1 : 1;
+  }
+
+  const rows = medicines
+    .filter((m) =>
+      (!term || contains(m.productName, term) || contains(m.genericName, term)) &&
+      (!dosageForm || String(m.dosageForm ?? "").toLowerCase() === dosageForm) &&
+      (!manufacturer || contains(m.manufacturer, manufacturer)) &&
+      (isActive === undefined || m.active === isActive),
+    )
+    .sort((a, b) => String(a[sortField] ?? "").localeCompare(String(b[sortField] ?? "")) * dir);
+
+  return paged(rows, query);
+});
+
+route("GET", "/platform/master-data/medicines/:id/history", "bearer", ({ params, query }) => {
+  const med = medicines.find((m) => m.id === params.id);
+  if (!med) return fail(404, "MEDICINE_MASTER_NOT_FOUND", "Medicine not found");
+  return paged(medicineHistory.get(med.id) ?? [], query);
+});
+
+route("GET", "/platform/master-data/medicines/:id", "bearer", ({ params }) => {
+  const med = medicines.find((m) => m.id === params.id);
+  return med ? ok(med) : fail(404, "MEDICINE_MASTER_NOT_FOUND", "Medicine not found");
+});
+
+route("PUT", "/platform/master-data/medicines/:id", "bearer", ({ params, body, admin }) => {
+  const med = medicines.find((m) => m.id === params.id);
+  if (!med) return fail(404, "MEDICINE_MASTER_NOT_FOUND", "Medicine not found");
+
+  const errors = [];
+  if (blank(body.productName)) errors.push(["productName", "Brand name is required", body.productName]);
+  if (blank(body.manufacturer)) errors.push(["manufacturer", "Manufacturer is required", body.manufacturer]);
+  if (blank(body.genericName)) errors.push(["genericName", "Generic name is required", body.genericName]);
+  if (typeof body.active !== "boolean") errors.push(["active", "active flag is required", body.active]);
+  if (typeof body.controlled !== "boolean") errors.push(["controlled", "controlled flag is required", body.controlled]);
+  if (!blank(body.category) && !["allopathic", "herbal"].includes(String(body.category).toLowerCase())) {
+    errors.push(["category", "Category must be allopathic or herbal", body.category]);
+  }
+  const barcode = optStr(body.barcode);
+  if (barcode !== null && barcode !== med.barcode && !validEan13(barcode)) {
+    errors.push(["barcode", "Invalid EAN-13 barcode check digit", body.barcode]);
+  }
+  for (const pf of ["maximumRetailPrice", "stripPrice", "packPrice"]) {
+    const val = optNum(body[pf]);
+    if (val !== null && (!Number.isFinite(val) || val < 0)) errors.push([pf, "Price must be >= 0", body[pf]]);
+  }
+  if (errors.length) return invalid(errors);
+
+  if (barcode && medicines.some((other) => other.id !== med.id && other.barcode === barcode)) {
+    return envelope(409, "Barcode already assigned to another medicine", {
+      error: { code: "MEDICINE_MASTER_BARCODE_EXISTS", fields: [{ field: "barcode", value: barcode, message: "Another medicine already uses this barcode" }], system: null },
+    });
+  }
+
+  const nextState = {
+    category: blank(body.category) ? null : String(body.category).toLowerCase(),
+    productName: String(body.productName).trim(),
+    manufacturer: String(body.manufacturer).trim(),
+    genericName: String(body.genericName).trim(),
+    strength: optStr(body.strength),
+    dosageForm: optStr(body.dosageForm),
+    packSize: optStr(body.packSize),
+    darNo: optStr(body.darNo),
+    barcode,
+    maximumRetailPrice: optNum(body.maximumRetailPrice),
+    stripPrice: optNum(body.stripPrice),
+    packPrice: optNum(body.packPrice),
+    active: body.active,
+    controlled: body.controlled,
+  };
+
+  if (medicines.some((other) =>
+    other.id !== med.id &&
+    other.productName.toLowerCase() === nextState.productName.toLowerCase() &&
+    other.manufacturer.toLowerCase() === nextState.manufacturer.toLowerCase() &&
+    other.genericName.toLowerCase() === nextState.genericName.toLowerCase() &&
+    String(other.strength ?? "").toLowerCase() === String(nextState.strength ?? "").toLowerCase() &&
+    String(other.dosageForm ?? "").toLowerCase() === String(nextState.dosageForm ?? "").toLowerCase(),
+  )) {
+    return envelope(409, "Duplicate medicine catalogue entry", {
+      error: { code: "MEDICINE_MASTER_DUPLICATE_ITEM", fields: [{ field: "productName", value: nextState.productName, message: "A medicine with these identifying attributes already exists" }], system: null },
+    });
+  }
+
+  const changes = [];
+  for (const field of MEDICINE_EDIT_FIELDS) {
+    if (med[field] !== nextState[field]) {
+      changes.push({ field, before: med[field] ?? null, after: nextState[field] ?? null });
+    }
+  }
+  if (changes.length === 0) return ok({ item: med, changed: false, change: null }, "Unchanged");
+
+  const mrpChanged = nextState.maximumRetailPrice !== null && nextState.maximumRetailPrice !== med.maximumRetailPrice;
+  Object.assign(med, nextState, { updatedAt: now() });
+  const entry = {
+    id: uuid(),
+    changes,
+    productsRepriced: mrpChanged ? 12 : 0,
+    changedBy: admin.id,
+    changedByName: `${admin.firstName} ${admin.lastName}`.trim(),
+    changedAt: now(),
+  };
+  medicineHistory.get(med.id)?.unshift(entry);
+  return ok({ item: med, changed: true, change: entry });
 });
 
 // Print sample ids that are handy for manual testing.

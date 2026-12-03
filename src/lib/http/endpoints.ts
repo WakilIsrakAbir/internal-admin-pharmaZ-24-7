@@ -53,6 +53,13 @@ export const endpoints = {
     status: (collection: string, id: string) => `${collection}/${enc(id)}/status`,
   },
 
+  // Platform — Medicine Master (GET & PUT only)
+  medicines: {
+    collection: `${MASTER}/medicines`,
+    item: (id: string) => `${MASTER}/medicines/${enc(id)}`,
+    history: (id: string) => `${MASTER}/medicines/${enc(id)}/history`,
+  },
+
   // Platform — BD Geography (read-only)
   geography: {
     divisions: `${MASTER}/bd/divisions`,

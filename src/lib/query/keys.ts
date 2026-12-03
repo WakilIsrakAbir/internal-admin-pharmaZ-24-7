@@ -30,6 +30,12 @@ export const queryKeys = {
     list: (resource: string, params: ListParams) => ["master-data", resource, "list", params] as const,
     detail: (resource: string, key: string) => ["master-data", resource, "detail", key] as const,
   },
+  medicines: {
+    all: ["medicines"] as const,
+    list: (params: unknown) => ["medicines", "list", params] as const,
+    detail: (id: string) => ["medicines", "detail", id] as const,
+    history: (id: string, page: number, size: number) => ["medicines", "history", id, page, size] as const,
+  },
   geography: {
     divisions: ["geography", "divisions"] as const,
     districts: (divisionId: string) => ["geography", "districts", divisionId] as const,

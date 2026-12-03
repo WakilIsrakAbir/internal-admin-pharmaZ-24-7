@@ -41,8 +41,16 @@
 7. **Requested changes (2026-11-10):**
    - The backend now generates the tenant code during onboarding.
    - New **Operations → POS Events** screen on `GET /platform/pos/offline-events` and `/{id}`, with filters, BD-time display and a payload JSON viewer.
-   - **Module Catalog** and **Doctor Verification** (`/doctor-verification`) show "Coming soon" with a back button (no pending-verification queue/list endpoint is available for Doctors yet).
+   - **Doctor Verification** (`/doctor-verification`) and **Module Catalog** (`/modules`) show "Coming soon" with a back button until list/detail endpoints exist.
    - **Tenants → Doctors** (added 2026-11-25, right below **Companies**): implements `POST /platform/doctors` (`multipart/form-data`), `PATCH /platform/doctors/{id}/verify` & `/unverify`, and `POST /platform/doctors/{id}/chambers` (for verified doctors only) using a Companies-style list, sticky-checklist onboarding form, two-column detail page, and independent chamber creation form with BD geography, OpenStreetMap pin, fees, and availability sessions.
+   - **Tenants → Medicine** (added 2026-12-03, consolidated with inline detail history): implements the **4 Platform — Medicine Master** endpoints (**`GET` & `PUT` only**; no `POST`, `PATCH`, or `DELETE`):
+     - `GET /platform/master-data/medicines` — paginated national catalogue with `q`, `dosageForm`, `manufacturer`, `isActive` filters and sorting (default `sort` omitted on initial load / search to match the server's default order; explicit sorts use `property:direction`);
+     - `GET /platform/master-data/medicines/{id}` — full medicine details (including reference MRP/strip/pack prices and `coldChainRequired`);
+     - `PUT /platform/master-data/medicines/{id}` — full replacement edit of all master fields (handles EAN-13 `barcode`, `controlled` CD flag, `active` toggle, reference MRP propagation returning `changed` + `change`, and `400`/`404`/`409` server validation errors);
+     - `GET /platform/master-data/medicines/{id}/history` — paginated platform-admin change history (`changedBy`, `changedByName`, `changedAt`, `productsRepriced`, and field-level `before`/`after` diffs).
+     - **Current UX layout:**
+       1. Sidebar menu **`Medicine`** (`/medicines`) under **`TENANTS`**, with inline same-page **`Edit`** button on every table row (`MedicineEditSheet`, staying on `/medicines`) plus direct **`Details`** / row-click navigation to **`/medicines/detail?id=...`**.
+       2. **`/medicines/detail?id=...`** renders full catalogue, regulatory, pricing, and timestamp cards, an **`Edit medicine`** action sharing `MedicineEditSheet`, and the full paginated **Change history** log right inside the details page (`changedByName`, admin UUID, BD timestamp + relative time, `productsRepriced`, and clickable before/after field-diff dialog). *(A separate `Medicine History` sidebar menu under `ADMINISTRATION` was removed at owner request because change history is accessed directly on the Medicine Details page.)*
    - A postbuild step works around a Next.js 16.4 static-export prefetch-file naming mismatch.
    - **Company page redesigned** (2026-11-11) after the web admin's company page, keeping only what it shows: profile, main branch, super admin, provisioning timeline (facts the API returns only; there is no audit-log endpoint), tenant status and switches for the 13 platform modules. Removed: the Profile/Modules tabs, the separate DGDA card (now one line in Main branch), module keys and categories, the save-bar for modules. "Paid add-ons" were left out: no endpoint for them exists.
    - **Pinned list headers, no command menu** (2026-11-11): on list pages the title, actions and search/filter row stay pinned while a long list scrolls. The "Search or jump to…" command menu (Ctrl+K) was removed at the owner's request; `cmdk` stays for the company and manufacturer pickers.
@@ -63,7 +71,9 @@
 | `src/stores/` not listed | `stores/preferences-store.ts`, `stores/ui-store.ts` | Persisted UI preferences and command-menu state. |
 | HTTP scope edited by hand | Generated from `NEXT_PUBLIC_API_BASE_URL` (`scripts/sync-http-scope.mjs`) | One source of truth for the allowed API host. |
 
-**Endpoint list confirmed (2026-11-10).** The backend team supplied all 41 methods and paths. Aligning the app with it changed four things:
+**Current module count:** `50` official API endpoints (including **Platform — Medicine Master** added **2026-12-03**), built as a Tauri 2 + Next.js static export desktop app.
+
+**Endpoint list confirmed (2026-11-10) + Medicine Master confirmed (2026-12-03).** The backend team originally supplied 41 methods and paths; Doctors (`4`), Audit Log (`2`), POS Offline Events (`2`), and Platform Medicine Master (`4`) bring the active verified surface to 50 endpoints (including `4` previously unpaged lookups). Aligning with the master-data list changed four things:
 - dosage forms and units are keyed by `{code}`;
 - manufacturers use `GET /search`;
 - manufacturers and lab tests gained `GET /{id}` (used before editing) and `DELETE /{id}`;
@@ -589,6 +599,22 @@ Each phase ends with something you can run and check.
 - Notifications compose.
 - Role-based navigation from `/me`.
 - **Done when:** the admin, doctor and notification endpoints are exercised, and the role gating is checked.
+
+### F-ext. Platform — Medicine Master (`PlatformMedicineMasterController`, updated 2026-12-03)
+
+Uses **only** the four Swagger endpoints documented in [docs/api-contract.md](docs/api-contract.md):
+
+| Endpoint | UI surface | Behaviour |
+|---|---|---|
+| `GET /platform/master-data/medicines` | **Tenants → Medicine** (`/medicines`) | Paginated list (`page=0` base; omits `sort` for default `productName` order / relevance search, and uses `property:direction` for explicit sort choices). Filters: debounced search `q` (brand/generic), `dosageForm`, `manufacturer`, `isActive` status, sort order. Every row exposes an inline **Edit** action on the same page (`MedicineEditSheet`) and **Details** / row navigation to **Medicine Detail** (`/medicines/detail?id=…`). |
+| `GET /platform/master-data/medicines/{id}` | **Medicine Detail** (`/medicines/detail?id=…`) & edit sheet pre-fill | Fetches all master fields so full-replacement `PUT` never clears omitted optional fields and renders complete catalogue facts alongside pricing and regulatory metadata. |
+| `PUT /platform/master-data/medicines/{id}` | Shared **`MedicineEditSheet`** opened inline from `/medicines` rows OR from `/medicines/detail` header | Full replacement of all 14 editable catalogue fields (`category`, `productName`, `manufacturer`, `genericName`, `strength`, `dosageForm`, `packSize`, `darNo`, `barcode`, `maximumRetailPrice`, `stripPrice`, `packPrice`, `active`, `controlled`). Displays MRP propagation warning when reference MRP changes, maps `400`/`409` field errors inline (`barcode`, `productName`, etc.), inspects `{ changed, change }` in response, and invalidates list, detail, and history queries. |
+| `GET /platform/master-data/medicines/{id}/history` | **Medicine Detail** (`/medicines/detail?id=…`) → **Change history** section | Paginated change history card right on the Medicine Details page (`size=10`, Previous/Next navigation): BD timestamp, relative time, `changedByName` & admin UUID (`changedBy`), `productsRepriced` badge, inline before/after pills, and clickable diff modal (`MedicineHistoryDetailDialog`). *(No standalone `/medicine-history` sidebar menu or route.)* |
+
+**Medicine query keys & invalidation:**
+- `['medicines', 'list', params]` (`staleTime` default 30 s) — invalidated on `PUT`
+- `['medicines', 'detail', id]` — invalidated on `PUT`
+- `['medicines', 'history', id, page, size]` — invalidated on `PUT`
 
 ### Phase 5: Overview, polish and release
 - Overview page, command menu, keyboard shortcuts, Preferences page.

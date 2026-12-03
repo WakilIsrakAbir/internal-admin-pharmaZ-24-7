@@ -8,7 +8,7 @@
 
 | Metric | Count | Details |
 |---|---:|---|
-| Official Swagger endpoints used | **46** | 100% of `/api-docs/internal-admin`; enforced by [`endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) |
+| Official Swagger endpoints used | **50** | 100% of `/api-docs/internal-admin`; enforced by [`endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) |
 | Deferred / unused backend endpoints | **0** | `DEFERRED = []` — every Internal Admin endpoint is wired up |
 | Calls outside Swagger list | **0** | Deprecated admin write routes and external OpenStreetMap APIs removed |
 | External network hosts | **0** | Strictly `'self'` + configured PharmaZ247 backend API host |
@@ -45,7 +45,7 @@ Screen / Component ─▶ Hook (TanStack Query) ─▶ features/<area>/api.ts �
 1. **Single source of paths:** Every PharmaZ247 route constant lives in [`src/lib/http/endpoints.ts`](../src/lib/http/endpoints.ts); all paths below start with `/api/v1`.
 2. **Auth & multipart client:** [`src/lib/http/client.ts`](../src/lib/http/client.ts) injects `Authorization: Bearer <platform JWT>` on all authenticated calls, supports JSON & `FormData` (`multipart/form-data`), and triggers a single-flight token refresh ([`refreshAccessToken`](../src/lib/http/client.ts#L46) at [`client.ts:143`](../src/lib/http/client.ts#L143)) on `401`.
 3. **Desktop transport sandbox:** In Tauri release builds, [`src/lib/http/transport.ts`](../src/lib/http/transport.ts#L14-L15) routes requests through `@tauri-apps/plugin-http`, scoped strictly to `https://api-dev.pharmaz247.com/*` in [`src-tauri/capabilities/http-api.json`](../src-tauri/capabilities/http-api.json). Release CSP in [`src-tauri/tauri.conf.json`](../src-tauri/tauri.conf.json#L27-L34) allows no third-party network hosts.
-4. **Automated coverage guard:** [`src/test/endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) calls every API function and verifies exact 1:1 coverage of all **46** Internal Admin endpoints (`0` extra, `0` unused).
+4. **Automated coverage guard:** [`src/test/endpoint-coverage.test.ts`](../src/test/endpoint-coverage.test.ts) calls every API function and verifies exact 1:1 coverage of all **50** Internal Admin endpoints (`0` extra, `0` unused).
 
 ---
 
@@ -215,3 +215,17 @@ Screen / Component ─▶ Hook (TanStack Query) ─▶ features/<area>/api.ts �
 3. **Implemented 3 new Swagger APIs (`GET /platform/doctors`, `GET /platform/audit`, `GET /platform/audit/action-types`):**
    - Connected **Tenants → Doctors** (`/doctors`, with Companies-style header), Doctor detail & Chamber target picker to live `GET /platform/doctors`; kept **Operations → Doctor Verification** (`/doctor-verification`) as a `Soon` placeholder.
    - Built **Administration → Audit Log** (`/audit-log`, [`src/features/audit/`](../src/features/audit)) with dynamic action-type filtering, BD date range, sort options, field-level change diff modal, and deep-link from Company Detail pages.
+
+
+---
+
+## Completed updates (2026-12-03) — Platform Medicine Master (`50` total endpoints)
+
+Implemented **Platform — Medicine Master** strictly with its **4 `GET`/`PUT` endpoints** (no `POST`, `PATCH`, or `DELETE`):
+
+| Method & Path | API client (`src/features/medicines/api.ts`) | Hook (`src/features/medicines/hooks.ts`) | Screens & Components |
+|---|---|---|---|
+| `GET /api/v1/platform/master-data/medicines` | `medicinesApi.list` | `useMedicines` | **Tenants → Medicine** (`src/app/(console)/medicines/page.tsx` → `MedicinesView`) |
+| `GET /api/v1/platform/master-data/medicines/{id}` | `medicinesApi.get` | `useMedicine` | **Medicine Detail** (`src/app/(console)/medicines/detail/page.tsx` → `MedicineDetailView`) & pre-fill in `MedicineEditSheet` |
+| `PUT /api/v1/platform/master-data/medicines/{id}` | `medicinesApi.update` | `useUpdateMedicine` | `MedicineEditSheet` — opened inline on `/medicines` rows (same-page edit) AND from `/medicines/detail` header |
+| `GET /api/v1/platform/master-data/medicines/{id}/history` | `medicinesApi.history` | `useMedicineHistory` | Paginated **Change history** section + `MedicineHistoryDetailDialog` inside `MedicineDetailView` (`/medicines/detail?id=…`); standalone `Medicine History` menu removed |

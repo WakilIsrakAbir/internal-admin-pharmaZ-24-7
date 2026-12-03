@@ -65,7 +65,7 @@ afterAll(() => {
 });
 
 async function load() {
-  const [session, store, companies, modules, master, resources, geography, admins, audit, posEvents, notifications, doctors] =
+  const [session, store, companies, modules, master, resources, medicines, geography, admins, audit, posEvents, notifications, doctors] =
     await Promise.all([
       import("@/features/auth/session"),
       import("@/features/auth/session-store"),
@@ -73,6 +73,7 @@ async function load() {
       import("@/features/modules/api"),
       import("@/features/master-data/api"),
       import("@/features/master-data/resources"),
+      import("@/features/medicines/api"),
       import("@/features/geography/api"),
       import("@/features/admins/api"),
       import("@/features/audit/api"),
@@ -80,7 +81,7 @@ async function load() {
       import("@/features/notifications/api"),
       import("@/features/doctors/api"),
     ]);
-  return { session, store, companies, modules, master, resources, geography, admins, audit, posEvents, notifications, doctors };
+  return { session, store, companies, modules, master, resources, medicines, geography, admins, audit, posEvents, notifications, doctors };
 }
 
 describe("API flow against the mock server", () => {
@@ -144,7 +145,7 @@ describe("API flow against the mock server", () => {
       dgdaLicenseNo: "DL-777",
       dgdaLicenseType: "FORM_7",
       dgdaIssueDate: "2025-01-01",
-      dgdaExpiryDate: "2027-01-01",
+      dgdaExpiryDate: new Date(Date.now() + 180 * 86_400_000).toISOString().slice(0, 10),
       branchName: "Main branch",
       branchCode: "MAIN",
       branchAddress: "Road 1",
@@ -415,6 +416,65 @@ describe("API flow against the mock server", () => {
     expect(listed.items.some((d) => d.doctorId === created.doctorId && d.bmdcRegNo === "A-99101")).toBe(true);
 
     await expect(doctors.doctorsApi.createChamber(created.doctorId, { ...chamberInput, name: "Second Chamber" })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("lists medicines, fetches detail, updates full master record with history tracking, and rejects duplicate barcode", async () => {
+    const { medicines } = await load();
+    const { medicineToUpdateForm } = await import("@/features/medicines/schemas");
+
+    const listed = await medicines.medicinesApi.list({
+      page: 1,
+      size: 10,
+      search: "napa",
+      status: "all",
+      sort: "productName:asc",
+    });
+    expect(listed.items.length).toBeGreaterThanOrEqual(2);
+    const first = listed.items.find((m) => m.productName === "Napa") ?? listed.items[0];
+    const other = (await medicines.medicinesApi.list({ page: 1, size: 10, status: "all", sort: "productName:asc" })).items.find(
+      (m) => m.id !== first.id && Boolean(m.barcode),
+    );
+    const reverseSorted = await medicines.medicinesApi.list({
+      page: 1,
+      size: 10,
+      status: "all",
+      sort: "productName:desc",
+    });
+    expect(reverseSorted.items.length).toBeGreaterThan(1);
+
+    const detail = await medicines.medicinesApi.get(first.id);
+    expect(detail.id).toBe(first.id);
+
+    const baseForm = medicineToUpdateForm(detail);
+    const unchanged = await medicines.medicinesApi.update(detail.id, baseForm);
+    expect(unchanged.changed).toBe(false);
+    expect(unchanged.change).toBeNull();
+
+    const updated = await medicines.medicinesApi.update(detail.id, {
+      ...baseForm,
+      maximumRetailPrice: "15",
+      controlled: !detail.controlled,
+    });
+    expect(updated.changed).toBe(true);
+    expect(updated.item.maximumRetailPrice).toBe(15);
+    expect(updated.change).toMatchObject({
+      changedByName: "Platform Owner",
+      productsRepriced: 12,
+    });
+    expect(updated.change?.changes.some((c) => c.field === "maximumRetailPrice" && c.after === "৳ 15")).toBe(true);
+
+    const history = await medicines.medicinesApi.history(detail.id, 1, 20);
+    expect(history.items[0]?.id).toBe(updated.change?.id);
+    expect(history.items[0]?.changedByName).toBe("Platform Owner");
+
+    if (other?.barcode) {
+      await expect(
+        medicines.medicinesApi.update(detail.id, {
+          ...medicineToUpdateForm(updated.item),
+          barcode: other.barcode,
+        }),
+      ).rejects.toMatchObject({ status: 409, code: "MEDICINE_MASTER_BARCODE_EXISTS" });
+    }
   });
 
   it("signs out locally and stops sending the token", async () => {
